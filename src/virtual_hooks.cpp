@@ -287,9 +287,13 @@ KHook::Return<void> Hook_ClientPutInServer_Post(IServerGameClients* pThis, CPlay
 	g_playerManager->OnClientPutInServer(slot);
 
 	if (g_cvarEnableZR.Get())
-        ZR_Hook_ClientPutInServer(slot, pszName, type, xuid);
-    if (g_cvarZMEnable.Get())
-        ZM_Hook_ClientPutInServer(slot, pszName, static_cast<int>(type), xuid);
+	{
+		ZR_Hook_ClientPutInServer(slot, pszName, type, xuid);
+	}
+	if (g_cvarZMEnable.Get())
+	{
+		ZM_Hook_ClientPutInServer(slot, pszName, static_cast<int>(type), xuid);
+	}
 
 	return {KHook::Action::Ignore};
 }
