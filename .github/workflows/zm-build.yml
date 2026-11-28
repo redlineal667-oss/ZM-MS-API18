@@ -51,7 +51,7 @@ jobs:
           python ../configure.py --enable-optimize --sdks cs2
           ambuild
           # Fail explicitly if a compiled binary was not produced.
-          find build/package/cs2 -name 'cs2fixes.so' -print -quit | grep -q cs2fixes.so
+          find package/cs2 -name 'cs2fixes.so' -print -quit | grep -q cs2fixes.so
       - name: Upload compiled server files
         uses: actions/upload-artifact@v4
         with:
