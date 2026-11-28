@@ -1,0 +1,59 @@
+name: Build ZombieMod API18 (Linux)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/**"
+      - "AMBuilder"
+      - "AMBuildScript"
+      - "configs/**"
+      - ".github/workflows/zm-build.yml"
+jobs:
+  steamrt3:
+    runs-on: ubuntu-latest
+    container: ghcr.io/source2ze/build-containers:steamrt3
+    env:
+      HL2SDKCS2: ${{ github.workspace }}/ZombieMod/sdk
+      MMSOURCE20: ${{ github.workspace }}/mmsource-2.0
+    steps:
+      - name: Checkout port source
+        uses: actions/checkout@v4
+        with:
+          path: ZombieMod
+      - name: Fetch missing CS2 SDK dependencies
+        shell: bash
+        working-directory: ZombieMod
+        run: |
+          # These directories are empty in the source ZIP. Download on the
+          # GitHub-hosted Linux runner, never on the player's PC.
+          if [ ! -f sdk/README.md ] && [ ! -d sdk/public ]; then
+            rm -rf sdk
+            git clone --depth 1 --branch cs2 https://github.com/alliedmodders/s2sdk.git sdk
+          fi
+          if [ ! -d hl2sdk-manifests/.git ] && [ ! -f hl2sdk-manifests/README.md ]; then
+            rm -rf hl2sdk-manifests
+            git clone --depth 1 https://github.com/alliedmodders/hl2sdk-manifests.git hl2sdk-manifests
+          fi
+          git -C sdk submodule update --init --recursive --depth 1 || true
+      - name: Checkout current Metamod
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/metamod-source
+          ref: master
+          path: mmsource-2.0
+          submodules: recursive
+      - name: Build Linux plugin
+        working-directory: ZombieMod
+        shell: bash
+        run: |
+          mkdir -p build
+          cd build
+          python ../configure.py --enable-optimize --sdks cs2
+          ambuild
+          # Fail explicitly if a compiled binary was not produced.
+          find build/package/cs2 -name 'cs2fixes.so' -print -quit | grep -q cs2fixes.so
+      - name: Upload compiled server files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZM-MS-ZombieMod-Linux-API18
+          path: ZombieMod/build/package/cs2/
