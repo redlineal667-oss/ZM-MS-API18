@@ -190,8 +190,10 @@ KHook::Return<int64> Detour_CBaseEntity_TakeDamageOld_Post(CBaseEntity* pThis, C
 	if (!KHook::WasOriginalFunctionSkipped() && pResult->m_flDamageDealt > 0.0f && !pResult->m_bWasDamageSuppressed && g_cvarEnableZR.Get() && pThis->IsPawn())
 		ZR_OnPlayerTakeDamage(reinterpret_cast<CCSPlayerPawn*>(pThis), pInfo, pResult->m_flDamageDealt);
 
-    if (!KHook::WasOriginalFunctionSkipped() && pResult->m_flDamageDealt > 0.0f && !pResult->m_bWasDamageSuppressed && g_cvarZMEnable.Get() && pThis->IsPawn())
-        ZM_OnPlayerTakeDamage(reinterpret_cast<CCSPlayerPawn*>(pThis), pInfo, pResult->m_flDamageDealt);
+	if (!KHook::WasOriginalFunctionSkipped() && pResult->m_flDamageDealt > 0.0f && !pResult->m_bWasDamageSuppressed && g_cvarZMEnable.Get() && pThis->IsPawn())
+	{
+		ZM_OnPlayerTakeDamage(reinterpret_cast<CCSPlayerPawn*>(pThis), pInfo, pResult->m_flDamageDealt);
+	}
 
 	return {KHook::Action::Ignore};
 }
@@ -280,10 +282,14 @@ KHook::Return<bool> Detour_CCSPlayer_WeaponServices_CanUse(CCSPlayer_WeaponServi
 KHook::Return<void> Detour_CCSPlayer_WeaponServices_EquipWeapon(CCSPlayer_WeaponServices* pWeaponServices, CBasePlayerWeapon* pPlayerWeapon)
 {
 	if (g_cvarZMEnable.Get())
-        ZM_CCSPlayer_WeaponServices_EquipWeapon(pWeaponServices, pPlayerWeapon);
+	{
+		ZM_CCSPlayer_WeaponServices_EquipWeapon(pWeaponServices, pPlayerWeapon);
+	}
 
-    if (g_cvarEnableEntWatch.Get())
-        EW_Detour_CCSPlayer_WeaponServices_EquipWeapon(pWeaponServices, pPlayerWeapon);
+	if (g_cvarEnableEntWatch.Get())
+	{
+		EW_Detour_CCSPlayer_WeaponServices_EquipWeapon(pWeaponServices, pPlayerWeapon);
+	}
 
 	g_pMapMigrations->OnEquipWeapon(pPlayerWeapon);
 
