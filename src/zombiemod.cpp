@@ -23,6 +23,7 @@
 #include "ctimer.h"
 #include "customio.h"
 #include "engine2/igameeventsystem.h"
+#include "engine2/ivengineserver2.h"
 #include "entity/cgamerules.h"
 #include "entity/cparticlesystem.h"
 #include "entity/cteam.h"
@@ -224,12 +225,12 @@ void ZM_OnRoundPrestart(IGameEvent* pEvent)
 
 void ZM_SetupRespawnToggler()
 {
-	CBaseEntity* relay = CreateEntityByName("logic_relay");
-	CEntityKeyValues* pKeyValues = new CEntityKeyValues();
-
+	CEntityKeyValues* pKeyValues = g_pEntitySystem->CreateEntityKeyValues();
 	pKeyValues->SetString("targetname", "zr_toggle_respawn");
-	relay->DispatchSpawn(pKeyValues);
-	g_hRespawnToggler = relay->GetHandle();
+
+	CBaseEntity* relay = g_pEntitySystem->SpawnEntityByClassname<CBaseEntity>("logic_relay", pKeyValues);
+	if (relay)
+		g_hRespawnToggler = relay->GetHandle();
 }
 
 void ZM_SetupCTeams()
@@ -452,7 +453,7 @@ void ZM_InfectShake(CCSPlayerController* pController)
 	if (!pController || !pController->IsConnected() || pController->IsBot() || !g_cvarZMInfectShake.Get())
 		return;
 
-	INetworkMessageInternal* pNetMsg = g_pNetworkMessages->FindNetworkMessagePartial("Shake");
+	NetMessageInfo_t* pNetMsg = g_pNetworkMessages->FindNetworkMessagePartial("Shake");
 
 	auto data = pNetMsg->AllocateMessage()->ToPB<CUserMessageShake>();
 
@@ -1238,26 +1239,25 @@ static void ZM_DrawLaserBetween(const std::vector<Vector>& startPos,
 
 	for (size_t i = 0; i < count; ++i)
 	{
-		auto* beam = CreateEntityByName<CBeam>("env_beam");
-		CEntityKeyValues* pKeyValues = new CEntityKeyValues();
-		Color col(0, 255, 255);
+		CEntityKeyValues* pKeyValues = g_pEntitySystem->CreateEntityKeyValues(nullptr, &startPos[i]);
 		pKeyValues->SetString("rendercolor", "0 255 255");
 		pKeyValues->SetString("width", "3.0");
 		pKeyValues->SetInt("renderamt", 255);
 		pKeyValues->SetInt("HDRColorScale", 3);
 		pKeyValues->SetInt("spawnflags", 1);
-		beam->m_clrRender() = col;
+		CBeam* beam = g_pEntitySystem->SpawnEntityByClassname<CBeam>("env_beam", pKeyValues);
+		if (!beam)
+			continue;
+		beam->m_clrRender() = Color(0, 255, 255);
 		beam->m_fWidth() = 3.0f;
 		beam->m_bTurnedOff() = false;
 		beam->m_nBeamFlags() = 512;
-		beam->DispatchSpawn(pKeyValues);
-		beam->Teleport(&startPos[i], nullptr, nullptr);
 		beam->m_vecEndPos() = *(VectorWS*)&endPos[i];
 
 
 		CTimer::Create(durationSeconds, TIMERFLAG_MAP | TIMERFLAG_ROUND, [beam]() {
 			if (beam)
-				addresses::UTIL_Remove(beam); // or UTIL_Remove(beam)
+				beam->Remove();
 
 			return -1.0f;
 		});
@@ -1335,8 +1335,9 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 	if (g_cvarZMFreezeLaser.Get())
 		ZM_DrawLaserBetween(sphereEntity.CircleInnerPoints(), sphereEntity.CircleOuterPoints(), g_cvarZMFreezeTime.Get());
 
-	auto decoy = g_pEntitySystem->GetEntityInstance(pEvent->GetEntityIndex("entityid"));
-	addresses::UTIL_Remove(decoy);
+	auto* decoy = static_cast<CBaseEntity*>(g_pEntitySystem->GetEntityInstance(pEvent->GetEntityIndex("entityid")));
+	if (decoy)
+		decoy->Remove();
 
 
 	for (int i = 0; i < GetGlobals()->maxClients; i++)
@@ -1762,7 +1763,8 @@ void ZMMotherZombiesCommand(CCSPlayerController* player)
 		}
 		else
 		{
-			names += ", " + pMZ->GetPlayerName();
+			names += ", ";
+			names += pMZ->GetPlayerName();
 		}
 	}
 
