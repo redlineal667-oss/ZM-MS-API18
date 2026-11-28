@@ -174,8 +174,8 @@ struct ZRZombieClass : ZRClass
 		ZRClass(pClass, CS_TEAM_T),
 		iHealthRegenCount(pClass->iHealthRegenCount),
 		flHealthRegenInterval(pClass->flHealthRegenInterval),
-		flKnockback(pClass->flKnockback),
-		iHealthOnZombification(pClass->iHealthOnZombification){};
+		iHealthOnZombification(pClass->iHealthOnZombification),
+		flKnockback(pClass->flKnockback){};
 	ZRZombieClass(ordered_json jsonKeys, std::string szClassname);
 	void PrintInfo()
 	{
