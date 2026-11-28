@@ -127,9 +127,13 @@ GS_EVENT_MEMBER(CGameSystem, BuildGameSessionManifest)
 	// pResourceManifest->AddResource("characters/models/my_character_model.vmdl");
 
 	if (g_cvarZMEnable.Get())
-        ZM_Precache(pResourceManifest);
-    else
-        ZR_Precache(pResourceManifest);
+	{
+		ZM_Precache(pResourceManifest);
+	}
+	else
+	{
+		ZR_Precache(pResourceManifest);
+	}
 	PrecacheBeaconParticle(pResourceManifest);
 	Leader_Precache(pResourceManifest);
 
