@@ -551,8 +551,10 @@ void CZRPlayerClassManager::ApplyHumanClass(std::shared_ptr<ZRHumanClass> pClass
 	CancelRegenTimer(pController->GetPlayerSlot());
     // Original ZombieMod: restore human armour-hit regeneration. Keep it
     // separate from the newer Zombie:Reborn health regeneration timers.
-    if (g_cvarZMEnable.Get() && pClass->iArmor > 1 && pClass->iArmorRegenCount > 0 && pClass->flArmorRegenInterval > 0.0f)
-        CreateRegenTimer(pController->GetPlayerSlot(), pPawn->GetHandle(), pClass->flArmorRegenInterval, pClass->iArmorRegenCount);
+	if (g_cvarZMEnable.Get() && pClass->iArmor > 1 && pClass->iArmorRegenCount > 0 && pClass->flArmorRegenInterval > 0.0f)
+	{
+		CreateRegenTimer(pController->GetPlayerSlot(), pPawn->GetHandle(), pClass->flArmorRegenInterval, pClass->iArmorRegenCount);
+	}
 	ZEPlayer* pPlayer = g_playerManager->GetPlayer(pController->GetPlayerSlot());
 
 	if (g_cvarEnableLeader.Get() && pPlayer && pPlayer->IsLeader())
