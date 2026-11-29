@@ -124,6 +124,7 @@ static int g_NightfallWinnerTeam = CS_TEAM_NONE;
 static int g_NightfallLastStatusTick = -1;
 static bool ZM_NightfallReady();
 static void ZM_NightfallNotifyInfection(CCSPlayerController* p);
+static void ZM_NightfallPushHud();
 
 CConVar<int> g_cvarZMInfectSpawnMinCountReq("zm_infect_min_count_req", FCVAR_NONE, "Minimum amount of Players required to spawn Mother Zombies at round start", 2, true, 0, false, 0);
 
@@ -636,7 +637,10 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 
 	if (!pZEPlayer) return;
 	pZEPlayer->SetInfectState(true);
-	SendHudMessage(pZEPlayer, 3, EHudPriority::InfectionNotice, "<span color='#FF6B6B'>YOU ARE INFECTED</span>");
+	if (ZM_NightfallReady())
+		ZM_NightfallNotifyInfection(pVictimController);
+	else
+		SendHudMessage(pZEPlayer, 3, EHudPriority::InfectionNotice, "<span color='#FF6B6B'>YOU ARE INFECTED</span>");
 
 	ZEPlayerHandle hPlayer = pZEPlayer->GetHandle();
 	if (g_cvarZMMoanInterval.Get() > 1.f)
@@ -1232,6 +1236,11 @@ void ZM_FinishRound(int iTeamNum)
 	g_ZMRoundState = EZMRoundState::ROUND_END;
 	g_NightfallWinnerTeam = iTeamNum;
 	g_NightfallInfectionRemaining = 0;
+	g_NightfallLastStatusTick = -1;
+	// Round-scoped poll timers can be cancelled immediately when a round ends,
+	// so deliver the winner panel synchronously before any such cancellation.
+	if (ZM_NightfallReady())
+		ZM_NightfallPushHud();
 	ZMMS_RewardRound(iTeamNum);
 	if (!ZM_NightfallReady())
 	{
