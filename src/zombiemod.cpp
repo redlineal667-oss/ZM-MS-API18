@@ -2067,12 +2067,11 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 			break;
 		}
 		case EZMMenu::HumanItems:
-			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN ITEM SHOP | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $22  |  \x04!2\x01 Molotov $38");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $45  |  \x04!4\x01 Kevlar $20");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!5\x01 Frost decoy $50 | \x04!6\x01 Flashbang $18");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!7\x01 Assault suit $40 | \x04!8\x01 Emergency stim $35");
-			break;
+            ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN SPECIAL ITEM SHOP | $%d", money);
+            ClientPrint(p, HUD_PRINTTALK, " !1 Unlimited Clip $45 1x | !2 No Recoil $45 1x");
+            ClientPrint(p, HUD_PRINTTALK, " !3 Adrenaline $15 5x | !4 Frost Grenade $30");
+            ClientPrint(p, HUD_PRINTTALK, " !5 Napalm Grenade $35 | !6 Kevlar $20");
+            break;
 		case EZMMenu::ZombieItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE ITEM SHOP | $%d", money);
 			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Flesh repair +450 HP $26 | \x04!2\x01 Mutation +700 HP $45");
