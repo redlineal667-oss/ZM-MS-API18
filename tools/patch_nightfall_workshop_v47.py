@@ -99,11 +99,39 @@ def patch(addon):
     # The base-game HUD renders money, never a duplicate Workshop wallet.
     import re
     text=re.sub(r'\s*<!-- NIGHTFALL_V466: bottom-left CUSTOM MONEY WALLET.*?</Panel>', '',text,flags=re.S)
-    ET.fromstring(text)
+    # CS2 resourcecompiler prohibits an id on the top-level Panel.  The
+    # NightfallScreen ID must remain on its child: the native plugin
+    # addresses this exact ID when setting menu-open classes.
+    tree = ET.fromstring(text)
+    top_panels = [panel for panel in tree if panel.tag == "Panel"]
+    if len(top_panels) != 1:
+        raise ValueError("Expected one top-level Workshop Panel")
+    if "id" in top_panels[0].attrib:
+        if top_panels[0].get("id") != "NightfallScreen":
+            raise ValueError("Unknown root Panel ID: refusing to edit")
+        original = '<Panel id="NightfallScreen" class="zm-screen" hittest="false">'
+        suffix = '  </Panel>\n</root>'
+        if text.count(original) != 1 or suffix not in text:
+            raise ValueError("Unexpected NightfallScreen XML: cannot safely wrap root")
+        text = text.replace(original,
+            '<Panel class="nightfall-host" hittest="false">\n'
+            '    <Panel id="NightfallScreen" class="zm-screen" hittest="false">', 1)
+        last = text.rfind(suffix)
+        text = text[:last] + '    </Panel>\n  </Panel>\n</root>' + text[last + len(suffix):]
+    tree = ET.fromstring(text)
+    assert tree.find("Panel") is not None
+    assert "id" not in tree.find("Panel").attrib, "root Panel must be anonymous"
+    assert tree.find("Panel/Panel").get("id") == "NightfallScreen"
+    ids = [element.get("id") for element in tree.iter() if element.get("id")]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Duplicate Panorama Panel ID")
+
     xml.write_text(text,encoding="utf-8")
     style=css.read_text(encoding="utf-8")
     if CSS_MARK in style:
         style=style[:style.index(CSS_MARK)]
+    if ".nightfall-host {" not in style:
+        style = ".nightfall-host { width:100%; height:100%; }\n" + style
     css.write_text(style.rstrip()+"\n\n"+CSS_EXTRA,encoding="utf-8")
     print("Patched:",xml,"\nPatched:",css)
     print("Next: compile in CS2 Workshop Tools, then publish to your existing Workshop item.")
