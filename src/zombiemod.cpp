@@ -2133,48 +2133,151 @@ static bool ZM_BuyGun(CCSPlayerController* p, bool rifle, int num)
 	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Equipped \x04%s\x01%s.",info->m_pName,g_cvarZMFreeRoundGuns.Get()?"":" (purchased)");
     return true;
 }
+static float ZM_SpecialItemThink()
+{
+    if(!g_cvarZMEnable.Get() || !GetGlobals())return 0.12f;
+    for(int slot=0;slot<GetGlobals()->maxClients;slot++)
+    {
+        if(!g_ZMUnlimitedClip[slot] && !g_ZMNoRecoil[slot] && !g_ZMAdrenalineActive[slot])continue;
+        auto* p=CCSPlayerController::FromSlot(slot);
+        if(!p || !p->IsConnected() || p->m_iTeamNum()!=CS_TEAM_CT ||
+           !p->GetPlayerPawn() || !p->GetPlayerPawn()->IsAlive())
+        {
+            g_ZMUnlimitedClip[slot]=false;
+            g_ZMNoRecoil[slot]=false;
+            g_ZMAdrenalineActive[slot]=false;
+            continue;
+        }
+        auto* pawn=p->GetPlayerPawn();
+        auto* ze=p->GetZEPlayer();
+        if(g_ZMAdrenalineActive[slot] && g_flUniversalTime>=g_ZMAdrenalineExpires[slot])
+        {
+            if(ze && g_ZMAdrenalineBaseSpeed[slot]>0.f)
+                ze->SetMaxSpeed(g_ZMAdrenalineBaseSpeed[slot]);
+            g_ZMAdrenalineActive[slot]=false;
+        }
+        if(!g_cvarZMWeaponPerks.Get())continue;
+        auto* weapons=pawn->m_pWeaponServices();
+        if(!weapons)continue;
+        auto* weapon=weapons->m_hActiveWeapon().Get();
+        if(!weapon || !weapon->GetWeaponVData())continue;
+        auto* data=weapon->GetWeaponVData();
+        if(data->m_GearSlot()!=GEAR_SLOT_RIFLE && data->m_GearSlot()!=GEAR_SLOT_PISTOL)continue;
+        if(g_ZMUnlimitedClip[slot])
+        {
+            const int maxClip=data->m_iMaxClip1();
+            if(maxClip>0 && maxClip<=255 && weapon->m_iClip1()>=0 && weapon->m_iClip1()<maxClip)
+                weapon->m_iClip1=maxClip;
+        }
+        if(g_ZMNoRecoil[slot])
+        {
+            auto* aim=pawn->m_pAimPunchServices();
+            if(aim)
+            {
+                aim->m_unpredictableBaseAngle()=QAngle(0.f,0.f,0.f);
+                aim->m_predictableBaseAngle()=QAngle(0.f,0.f,0.f);
+                aim->m_predictableBaseAngleVel()=QAngle(0.f,0.f,0.f);
+            }
+            // Current CS2 CCSWeaponBase schema: valid only for rifles/pistols.
+            auto* gun=static_cast<CCSWeaponBase*>(weapon);
+            gun->m_fAccuracyPenalty()=0.f;
+            gun->m_iRecoilIndex()=0;
+            gun->m_flRecoilIndex()=0.f;
+        }
+    }
+    return 0.12f;
+}
 static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 {
-	if (!ZM_Allowed(p,zombie)) return;
-	int cost = 0;
-	if (zombie) { const int costs[]={26,45,55,20,36}; if (num<1 || num>5) return; cost=costs[num-1]; }
-	else { const int costs[]={22,38,45,20,50,18,40,35}; if (num<1 || num>8) return; cost=costs[num-1]; }
-	if (!ZM_CanPay(p,cost)) return;
-	CCSPlayerPawn* pawn=p->GetPlayerPawn();
-	bool success=false;
-	if (!zombie)
-	{
-		if (num==1 || num==2 || num==5 || num==6)
-		{
-			CCSPlayer_ItemServices* items=pawn->m_pItemServices();
-			const char* weapon=num==1?"weapon_hegrenade":num==2?"weapon_molotov":num==5?"weapon_decoy":"weapon_flashbang";
-			if(items) success=items->GiveNamedItem(weapon)!=nullptr;
-		}
-		else if ((num==3 || num==8) && pawn->m_iHealth()<200) { pawn->m_iHealth=std::min(200,pawn->m_iHealth()+(num==3?50:35)); success=true; }
-		else if (num==4 || num==7) {
-			auto* items=pawn->m_pItemServices();
-			if(items) success=items->GiveNamedItem(num==4?"item_kevlar":"item_assaultsuit")!=nullptr;
-		}
-	}
-	else
-	{
-		if ((num==1 || num==2 || num==4 || num==5) && pawn->m_iHealth()<7100)
-		{
-			const int add=num==1?450:num==2?700:num==4?300:600;
-			pawn->m_iMaxHealth=std::min(7100,pawn->m_iMaxHealth()+add);
-			pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+add);
-			success=true;
-		}
-		else if (num==3)
-		{
-			ZEPlayer* ze=p->GetZEPlayer();
-			auto cls=ze ? ze->GetActiveZRClass() : nullptr;
-			if (ze && cls && ze->GetMaxSpeed()<cls->flSpeed*1.149f) { ze->SetMaxSpeed(cls->flSpeed*1.15f); success=true; }
-		}
-	}
-	if (!success) { ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Item unavailable or at its limit. No money charged."); ZM_UserAudioOne(p,"zmms.audio.ui.no"); return; }
-	p->m_pInGameMoneyServices->m_iAccount = p->m_pInGameMoneyServices->m_iAccount-cost;
-	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Purchased for $%d. Balance: $%d.",cost,static_cast<int>(p->m_pInGameMoneyServices->m_iAccount));
+    if(!ZM_Allowed(p,zombie))return;
+    const int slot=p->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS)return;
+    int cost=0;
+    if(zombie)
+    {
+        const int costs[]={26,45,55,20,36};
+        if(num<1 || num>5)return;
+        cost=costs[num-1];
+    }
+    else
+    {
+        const int costs[]={45,45,15,30,35,20};
+        if(num<1 || num>6)return;
+        cost=costs[num-1];
+        if((num==1 && g_ZMUnlimitedClip[slot]) ||
+           (num==2 && g_ZMNoRecoil[slot]) ||
+           (num==3 && g_ZMAdrenalineUsed[slot]>=kZMAdrenalineMaxUses))
+        {
+            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Item purchase limit reached for this round.");
+            ZM_UserAudioOne(p,"zmms.audio.ui.no");
+            return;
+        }
+        if((num==1 || num==2) && !g_cvarZMWeaponPerks.Get())
+        {
+            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Weapon perks disabled by server configuration.");
+            return;
+        }
+    }
+    if(!ZM_CanPay(p,cost))return;
+    auto* pawn=p->GetPlayerPawn();
+    if(!pawn)return;
+    bool success=false;
+    if(!zombie)
+    {
+        if(num==1){g_ZMUnlimitedClip[slot]=true;success=true;}
+        else if(num==2){g_ZMNoRecoil[slot]=true;success=true;}
+        else if(num==3)
+        {
+            pawn->m_iHealth=std::min(200,static_cast<int>(pawn->m_iHealth())+35);
+            auto* ze=p->GetZEPlayer();
+            if(ze)
+            {
+                if(!g_ZMAdrenalineActive[slot])g_ZMAdrenalineBaseSpeed[slot]=ze->GetMaxSpeed();
+                if(g_ZMAdrenalineBaseSpeed[slot]>0.f)
+                    ze->SetMaxSpeed(g_ZMAdrenalineBaseSpeed[slot]*1.12f);
+                g_ZMAdrenalineActive[slot]=true;
+                g_ZMAdrenalineExpires[slot]=g_flUniversalTime+6.f;
+            }
+            g_ZMAdrenalineUsed[slot]++;
+            success=true;
+        }
+        else if(num==4 || num==5)
+        {
+            auto* services=pawn->m_pItemServices();
+            if(services)success=services->GiveNamedItem(num==4?"weapon_decoy":"weapon_molotov")!=nullptr;
+        }
+        else if(num==6)
+        {
+            auto* services=pawn->m_pItemServices();
+            if(services)success=services->GiveNamedItem("item_kevlar")!=nullptr;
+        }
+    }
+    else
+    {
+        if((num==1 || num==2 || num==4 || num==5) && pawn->m_iHealth()<7100)
+        {
+            const int add=num==1?450:num==2?700:num==4?300:600;
+            pawn->m_iMaxHealth=std::min(7100,static_cast<int>(pawn->m_iMaxHealth())+add);
+            pawn->m_iHealth=std::min(static_cast<int>(pawn->m_iMaxHealth()),static_cast<int>(pawn->m_iHealth())+add);
+            success=true;
+        }
+        else if(num==3)
+        {
+            auto* ze=p->GetZEPlayer();
+            auto cls=ze?ze->GetActiveZRClass():nullptr;
+            if(ze && cls && ze->GetMaxSpeed()<cls->flSpeed*1.149f)
+            {ze->SetMaxSpeed(cls->flSpeed*1.15f);success=true;}
+        }
+    }
+    if(!success)
+    {
+        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Item unavailable or at its limit. No money charged.");
+        ZM_UserAudioOne(p,"zmms.audio.ui.no");
+        return;
+    }
+    p->m_pInGameMoneyServices->m_iAccount=p->m_pInGameMoneyServices->m_iAccount-cost;
+    ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Purchased for $%d. Balance: $%d.",cost,
+        static_cast<int>(p->m_pInGameMoneyServices->m_iAccount));
 }
 static void ZM_ChooseZombieClass(CCSPlayerController* p,int num)
 {
