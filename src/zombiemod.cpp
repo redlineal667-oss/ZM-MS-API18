@@ -54,6 +54,7 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 void ZM_Cure(CCSPlayerController* pTargetController);
 void ZM_EndRound(int iTeamNum);
 void ZM_FinishRound(int iTeamNum);
+static void ZM_NightfallZombieHit(CCSPlayerController* attacker, CCSPlayerPawn* victim, int damage);
 void ZM_SetupCTeams();
 bool ZM_IsTeamAlive(int iTeamNum);
 
@@ -1059,6 +1060,7 @@ void ZM_OnPlayerTakeDamage(CCSPlayerPawn* pVictimPawn, const CTakeDamageInfo* pI
 		// Use independent V4 damage economy default when the legacy CS2Fixes cfg sets 0.
 		const auto pKillerController = pKillerPawn->GetOriginalController();
 		ZMMS_RewardHumanDamage(pKillerController,damage,flCashScale);
+		ZM_NightfallZombieHit(pKillerController, pVictimPawn, std::max(1,static_cast<int>(damage)));
 
 		if (pVictimController->GetZEPlayer())
 		{
@@ -1433,6 +1435,8 @@ static CHandle<CCSCustomHudLayout> g_hNightfallLayout;
 static int g_NightfallPage[MAX_PLAYERS] = {};
 static int g_NightfallCursor[MAX_PLAYERS] = {};
 static uint64 g_NightfallLastButtons[MAX_PLAYERS] = {};
+static int g_NightfallHitEpoch[MAX_PLAYERS] = {};
+static float g_NightfallLastHitTime[MAX_PLAYERS] = {};
 
 static int ZM_NightfallCount(EZMMenu page)
 {
@@ -1496,23 +1500,7 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
     const EZMMenu page=g_ZMMenu[slot];
     const bool opened=page!=EZMMenu::Closed;
     ui->SetHasClass("MenuRoot","opened",opened,p);
-    ui->SetHasClass("MenuRoot","menu-open",opened,p);
-    ui->SetHasClass("MenuWindow","menu-open",opened,p);
-    ui->SetHasClass("MenuRoot","active",opened,p);
-    ui->SetHasClass("MenuRoot","hidden",!opened,p);
-    ui->SetHasClass("MenuRoot","visible",opened,p);
-    ui->SetHasClass("MenuRoot","selected",opened,p);
-    ui->SetHasClass("MenuRoot","kb-nav",opened,p);
-    ui->SetHasClass("MenuRoot","no-mouse",opened,p);
-    ui->SetHasClass("MenuRoot","nightfall",opened,p);
-    ui->SetHasClass("MenuRoot","zmms",opened,p);
-    ui->SetHasClass("MenuRoot","keyboard",opened,p);
-    ui->SetHasClass("MenuRoot","priority",opened,p);
-    ui->SetHasClass("MenuRoot","user-open",opened,p);
-    ui->SetHasClass("MenuRoot","dialog-open",opened,p);
-    ui->SetHasClass("MenuRoot","menu-active",opened,p);
-    ui->SetHasClass("MenuRoot","accept-input",opened,p);
-    ui->SetHasClass("MenuRoot","is-open",opened,p);
+    ui->SetHasClass("NightfallScreen","menu-open",opened,p);
     if(!opened) return;
     const int count=ZM_NightfallCount(page);
     const int pages=std::max(1,(count+3)/4);
@@ -1531,6 +1519,45 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
         ui->SetHasClass("OptionButton"+n,"kb-selected",visible && i==g_NightfallCursor[slot],p);
     }
 }
+// Authoritative zombie hit feedback: updated only when a human damages an actual zombie.
+// Client assets are never trusted for health, damage, or selection.
+static void ZM_NightfallZombieHit(CCSPlayerController* attacker, CCSPlayerPawn* victim, int damage)
+{
+    if(!attacker || !attacker->IsConnected() || !victim ||
+       victim->m_iTeamNum()!=CS_TEAM_T || damage<=0) return;
+    const int slot=attacker->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS || ZM_IsMenuOpen(slot)) return;
+    if(g_flUniversalTime-g_NightfallLastHitTime[slot]<0.12f) return;
+    g_NightfallLastHitTime[slot]=g_flUniversalTime;
+    const int hp=std::max(0,static_cast<int>(victim->m_iHealth()));
+    const int maxhp=std::max(1,static_cast<int>(victim->m_iMaxHealth()));
+    const float ratio=std::clamp(static_cast<float>(hp)/maxhp,0.f,1.f);
+    const int bars=std::clamp(static_cast<int>(std::ceil(ratio*10.f)),0,10);
+    const char* color=ratio<=0.3f ? "#F05050" : (ratio<=0.6f ? "#E7C044" : "#44C66A");
+    if(ZM_NightfallReady())
+    {
+        auto* ui=g_hNightfallLayout.Get();
+        ui->SetDialogVariableString("HitHealthText","hitHealth",std::to_string(hp)+" / "+std::to_string(maxhp),attacker);
+        ui->SetDialogVariableString("HitDamageText","hitDamage","-"+std::to_string(damage),attacker);
+        for(int b=0;b<=10;b++)
+            ui->SetHasClass("HitBarFill","hp"+std::to_string(b),b==bars,attacker);
+        ui->SetHasClass("HitBanner","visible",true,attacker);
+        const int epoch=++g_NightfallHitEpoch[slot];
+        const CHandle<CCSPlayerController> handle=attacker->GetHandle();
+        CTimer::Create(1.3f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[handle,slot,epoch](){
+            auto* player=handle.Get();
+            if(player && slot>=0 && slot<MAX_PLAYERS && g_NightfallHitEpoch[slot]==epoch && ZM_NightfallReady())
+                g_hNightfallLayout.Get()->SetHasClass("HitBanner","visible",false,player);
+            return -1.f;
+        });
+    }
+    else if(auto* ze=attacker->GetZEPlayer())
+    {
+        SendHudMessage(ze,1,EHudPriority::HitFeedback,
+            "<span color='%s'>ZOMBIE %d / %d</span> <span color='#F08080'>-%d</span>",
+            color,hp,maxhp,damage);
+    }
+}
 static void ZM_NightfallClose(CCSPlayerController* p)
 {
     if(!p) return;
@@ -1541,8 +1568,7 @@ static void ZM_NightfallClose(CCSPlayerController* p)
     {
         CCSCustomHudLayout* ui=g_hNightfallLayout.Get();
         ui->SetHasClass("MenuRoot","opened",false,p);
-        ui->SetHasClass("MenuRoot","menu-open",false,p);
-        ui->SetHasClass("MenuRoot","menu-active",false,p);
+        ui->SetHasClass("NightfallScreen","menu-open",false,p);
     }
 }
 bool ZM_IsMenuOpen(int slot)
@@ -1592,6 +1618,7 @@ static void ZM_NightfallStartRound()
         g_ZMMenu[i]=EZMMenu::Closed;
         g_NightfallCursor[i]=g_NightfallPage[i]=0;
         g_NightfallLastButtons[i]=0;
+        g_NightfallHitEpoch[i]++;
     }
     if(!g_cvarZMNightfallWorkshop.Get()) return;
     if(!g_hNightfallLayout.Get())
