@@ -20,6 +20,8 @@
 #include "usermessages.pb.h"
 
 #include "commands.h"
+#include "adminsystem.h"
+#include <ctime>
 #include "ctimer.h"
 #include "customio.h"
 #include "engine2/igameeventsystem.h"
@@ -130,6 +132,8 @@ static float g_NightfallWinnerUntil = 0.f;
 static bool ZM_NightfallReady();
 static void ZM_NightfallNotifyInfection(CCSPlayerController* p);
 static void ZM_NightfallPushHud();
+static void ZM_NightfallCloseAll();
+static void ZM_NightfallOnClientJoin(int slot);
 
 CConVar<int> g_cvarZMInfectSpawnMinCountReq("zm_infect_min_count_req", FCVAR_NONE, "Minimum amount of Players required to spawn Mother Zombies at round start", 2, true, 0, false, 0);
 
@@ -283,6 +287,22 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
 {
 	ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
+    // Persistent round count for active humans/zombies; spectators do not count.
+    if(GetGlobals() && g_pUserPreferencesSystem)
+    {
+        for(int i=0;i<GetGlobals()->maxClients;i++)
+        {
+            auto* player=CCSPlayerController::FromSlot(i);
+            if(!player || !player->IsConnected() || player->IsBot() ||
+               (player->m_iTeamNum()!=CS_TEAM_CT && player->m_iTeamNum()!=CS_TEAM_T)) continue;
+            auto* ze=player->GetZEPlayer();
+            if(ze && ze->IsAuthenticated())
+            {
+                const int prev=g_pUserPreferencesSystem->GetPreferenceInt(i,"zmms_profile_rounds",0);
+                g_pUserPreferencesSystem->SetPreferenceInt(i,"zmms_profile_rounds",std::clamp(prev+1,0,100000000));
+            }
+        }
+    }
 	ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "The game is \x05Humans vs. Zombies\x01, the goal for zombies is to infect all humans by knifing them.");
 
 	if (g_cvarZMInfectSpawnWarning.Get() && g_cvarZMInfectSpawnType.Get() == (int)EZMSpawnType::ZM_IN_PLACE)
@@ -1028,6 +1048,7 @@ void ZM_Hook_ClientPutInServer(CPlayerSlot slot, char const* pszName, int type, 
 	// re-enter the signon and player-spawn code before the client is ready.
 	// Defer gameplay initialization until after this engine callback returns.
 	ZMMS_ResetClient(slot.Get());
+	ZM_NightfallOnClientJoin(slot.Get());
 	CHandle<CCSPlayerController> hController = pController->GetHandle();
 	CTimer::Create(0.75f, TIMERFLAG_MAP, [hController]() {
 		CCSPlayerController* pJoiningController = hController.Get();
@@ -1251,6 +1272,7 @@ void ZM_FinishRound(int iTeamNum)
 	if (g_ZMRoundState == EZMRoundState::ROUND_END)
 		return;
 	g_ZMRoundState = EZMRoundState::ROUND_END;
+    ZM_NightfallCloseAll();
 	g_NightfallWinnerTeam = iTeamNum;
 	g_NightfallWinnerUntil = g_flUniversalTime + 3.5f;
 	g_NightfallInfectionRemaining = 0;
@@ -1510,84 +1532,100 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 
 // ZM.MS no-Workshop, chat-based classic numbered menus.
 // The selected team is rechecked for every purchase, not just when opening.
-enum class EZMMenu { Closed, Human, Zombie, GunCategories, Guns, Pistols, HumanItems, ZombieItems, ZombieClasses };
+enum class EZMMenu { Closed, Human, Zombie, GunCategories, Guns, ExtraWeapons, Pistols, HumanItems, ZombieItems, ZombieClasses, Profile };
+static constexpr int kNightfallPageSize = 6;
 static EZMMenu g_ZMMenu[MAX_PLAYERS] = {};
 static CHandle<CCSCustomHudLayout> g_hNightfallLayout;
 static int g_NightfallPage[MAX_PLAYERS] = {};
-static int g_NightfallCursor[MAX_PLAYERS] = {};
-static uint64 g_NightfallLastButtons[MAX_PLAYERS] = {};
 static int g_NightfallHitEpoch[MAX_PLAYERS] = {};
 static int g_NightfallInfectionEpoch[MAX_PLAYERS] = {};
 static float g_NightfallLastHitTime[MAX_PLAYERS] = {};
 
-static int ZM_NightfallCount(EZMMenu page, CCSPlayerController* player = nullptr)
+static void ZM_NightfallOnClientJoin(int slot)
+{
+    if(slot<0 || slot>=MAX_PLAYERS) return;
+    g_ZMMenu[slot]=EZMMenu::Closed;
+    g_NightfallPage[slot]=0;
+    g_NightfallHitEpoch[slot]++;
+    g_NightfallInfectionEpoch[slot]++;
+}
+static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
 {
     switch(page)
     {
-        case EZMMenu::Human: return 4;
+        case EZMMenu::Human: return 6;
+        case EZMMenu::Zombie: return 5;
         case EZMMenu::GunCategories: return 2;
-        case EZMMenu::Zombie: return 3;
         case EZMMenu::Guns: return 8;
+        case EZMMenu::ExtraWeapons: return 4;
         case EZMMenu::Pistols: return 6;
         case EZMMenu::HumanItems: return 8;
         case EZMMenu::ZombieItems: return 5;
-        case EZMMenu::ZombieClasses: {
-            if (!player) return 7;
+        case EZMMenu::Profile: return 1;
+        case EZMMenu::ZombieClasses:
+        {
+            if(!player)return 7;
             std::vector<std::shared_ptr<ZRClass>> choices;
             g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,choices,player);
             int count=0;
-            for (const auto& cls:choices)
-                if(cls && cls->bEnabled && V_stricmp(cls->szClassName.c_str(),"MotherZombie")) count++;
+            for(const auto& cls:choices)
+                if(cls && cls->bEnabled && V_stricmp(cls->szClassName.c_str(),"MotherZombie"))count++;
             return std::min(8,count);
         }
-        default: return 0;
+        default:return 0;
     }
 }
 static const char* ZM_NightfallTitle(EZMMenu page)
 {
     switch(page)
     {
-        case EZMMenu::Human: return "ZM.MS MENU";
-        case EZMMenu::Zombie: return "ZM.MS MENU";
+        case EZMMenu::Human: return "MAIN MENU";
+        case EZMMenu::Zombie: return "ZOMBIE MENU";
         case EZMMenu::GunCategories: return "GUNS MENU";
         case EZMMenu::Guns: return "RIFLE MENU";
+        case EZMMenu::ExtraWeapons: return "EXTRA WEAPONS";
         case EZMMenu::Pistols: return "PISTOL MENU";
         case EZMMenu::HumanItems: return "HUMAN ITEMS";
         case EZMMenu::ZombieItems: return "ZOMBIE ITEMS";
-        case EZMMenu::ZombieClasses: return "ZOMBIE CLASS";
-        default: return "ZM.MS MENU";
+        case EZMMenu::ZombieClasses: return "ZOMBIE CLASSES";
+        case EZMMenu::Profile: return "PLAYER PROFILE";
+        default:return "MAIN MENU";
     }
 }
-static std::string ZM_NightfallEntry(EZMMenu page, int index, CCSPlayerController* player)
+static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController* player)
 {
-    static const char* guns[]={"AK47","M4A4","M4A1-S","AWP","P90","XM1014","MP9","NEGEV"};
+    static const char* guns[]={"AK-47","M4A4","M4A1-S","AWP","P90","XM1014","MP9","NEGEV"};
+    static const char* extras[]={"P90","XM1014","MP9","NEGEV"};
     static const char* pistols[]={"DESERT EAGLE","USP-S","GLOCK","P250","FIVE-SEVEN","TEC-9"};
-    static const char* human[]={"GUNS MENU","ITEMS SHOP","ZOMBIE CLASS","CLOSE"};
+    static const char* human[]={"GUNS MENU","EXTRA WEAPONS","ITEMS SHOP","ZOMBIE CLASS","PLAYER PROFILE","CLOSE MENU"};
+    static const char* zombie[]={"ZOMBIE ITEMS","ZOMBIE CLASS","CLASS ABILITY","PLAYER PROFILE","CLOSE MENU"};
     static const char* categories[]={"RIFLE MENU","PISTOL MENU"};
-    static const char* zombie[]={"ZOMBIE ITEMS","ZOMBIE CLASS","CLASS ABILITY"};
     static const char* humanItems[]={"HE GRENADE - $300","MOLOTOV - $400","MEDKIT +50 HP - $1200","KEVLAR - $650","FROST DECOY - $450","FLASHBANG - $250","ASSAULT SUIT - $900","EMERGENCY STIM - $850"};
     static const char* zombieItems[]={"FLESH REPAIR +900 - $550","MUTATION +1500 - $1250","RAGE SPEED - $1900","BLOOD RUSH +700 - $500","BONE ARMOR +1200 - $1100"};
-    if(index < 0 || index >= ZM_NightfallCount(page,player)) return "";
+    if(index<0 || index>=ZM_NightfallCount(page,player))return "";
     switch(page)
     {
-        case EZMMenu::Human: return human[index];
-        case EZMMenu::Zombie: return zombie[index];
-        case EZMMenu::GunCategories: return categories[index];
-        case EZMMenu::Guns: return guns[index];
-        case EZMMenu::Pistols: return pistols[index];
-        case EZMMenu::HumanItems: return humanItems[index];
-        case EZMMenu::ZombieItems: return zombieItems[index];
-        case EZMMenu::ZombieClasses: {
+        case EZMMenu::Human:return human[index];
+        case EZMMenu::Zombie:return zombie[index];
+        case EZMMenu::GunCategories:return categories[index];
+        case EZMMenu::Guns:return guns[index];
+        case EZMMenu::ExtraWeapons:return extras[index];
+        case EZMMenu::Pistols:return pistols[index];
+        case EZMMenu::HumanItems:return humanItems[index];
+        case EZMMenu::ZombieItems:return zombieItems[index];
+        case EZMMenu::Profile:return "RETURN TO MAIN MENU";
+        case EZMMenu::ZombieClasses:
+        {
             std::vector<std::shared_ptr<ZRClass>> choices;
             g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,choices,player);
             int position=0;
-            for (const auto& cls:choices)
+            for(const auto& cls:choices)
                 if(cls && cls->bEnabled && V_stricmp(cls->szClassName.c_str(),"MotherZombie"))
                     if(position++==index)
-                        return cls->szClassName+"  -  "+std::to_string(cls->iHealth)+" HP";
+                        return cls->szClassName+"  /  "+std::to_string(cls->iHealth)+" HP";
             return "";
         }
-        default: return "";
+        default:return "";
     }
 }
 static void ZM_NightfallPlayMenuSound(CCSPlayerController* p,bool select=false)
