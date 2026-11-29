@@ -76,7 +76,7 @@ void CreateHudMessage(std::shared_ptr<CHudMessage> pHudMessage)
 	CRecipientFilter filter;
 
 	for (ZEPlayerHandle hPlayer : pHudMessage->GetRecipients())
-		if (hPlayer.IsValid() && ShouldDisplayForPlayer(hPlayer, pHudMessage->GetPriority()) && !ZM_IsMenuOpen(hPlayer.GetPlayerSlot().Get()))
+		if (hPlayer.IsValid() && ShouldDisplayForPlayer(hPlayer, pHudMessage->GetPriority()) && !ZM_IsMenuOpen(hPlayer.GetPlayerSlot()))
 			filter.AddRecipient(hPlayer.GetPlayerSlot());
 
 	// Store the new hud message
