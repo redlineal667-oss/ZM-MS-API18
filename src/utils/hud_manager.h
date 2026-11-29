@@ -29,6 +29,7 @@ enum class EHudPriority
 {
 	InfectionCountdown = 2,
 	InfectionNotice = 3,
+	HitFeedback = 4,
 	AdminHSay = 99
 };
 
