@@ -1042,11 +1042,9 @@ void ZM_OnPlayerTakeDamage(CCSPlayerPawn* pVictimPawn, const CTakeDamageInfo* pI
 		auto flClassKnockback = 1.0f;
 		float flCashScale = g_cvarZMDamageCashScale.Get();
 
-		if (flCashScale > 0)
-		{
-			const auto pKillerController = pKillerPawn->GetOriginalController();
-			ZMMS_RewardHumanDamage(pKillerController,damage,flCashScale);
-		}
+		// Use independent V4 damage economy default when the legacy CS2Fixes cfg sets 0.
+		const auto pKillerController = pKillerPawn->GetOriginalController();
+		ZMMS_RewardHumanDamage(pKillerController,damage,flCashScale);
 
 		if (pVictimController->GetZEPlayer())
 		{
