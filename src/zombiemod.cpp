@@ -41,6 +41,9 @@
 #include "vendor/nlohmann/json.hpp"
 #include "zombiemod.h"
 #include <fstream>
+#include <algorithm>
+#include <cstdlib>
+#include <string>
 #include "sphereentity.h"
 
 #include "tier0/memdbgon.h"
@@ -100,6 +103,7 @@ CConVar<bool> g_cvarZMInfiniteAmmo("zm_infinite_ammo", FCVAR_NONE, "Whether or n
 CConVar<int> g_cvarZMInfiniteAmmoTotal("zm_infinite_ammo_total", FCVAR_NONE, "The total amount of actual bullets to count as 'infinite'.", 9999, true, 999, true, 99999);
 CConVar<bool> g_cvarZMUserPresToFile("zm_user_prefs_to_file", FCVAR_NONE, "Whether to save user prefs to a file if cs2f_user_prefs_api is not set [Folder on server needs to be read/writeable by the game and is game/csgo/addons/cs2fixes/data]", true);
 
+CConVar<int> g_cvarZMInfectReward("zm_infect_reward", FCVAR_NONE, "Money reward when a zombie infects a human.", 600, true, 0, true, 16000);
 CConVar<bool> g_cvarZMRunWithBots("zm_run_with_bots", FCVAR_NONE, "When true, the server will end rounds as normal when only bots exist in the server.", false);
 
 CConVar<bool> g_cvarZMFreezeGrenades("zm_freeze_grenades", FCVAR_NONE, "When enabled, decoy grenades freeze people in the freeze radius.", false);
@@ -125,6 +129,7 @@ void ZM_Precache(IEntityResourceManifest* pResourceManifest)
 void ZM_OnLevelInit()
 {
 	g_ZMRoundState = EZMRoundState::ROUND_START;
+	g_cvarEnableCommands.Set(true); // Enable ZM.MS menu commands
 
 	// Delay one tick to override any .cfg's
 	CTimer::Create(0.02f, TIMERFLAG_MAP, []() {
@@ -506,9 +511,16 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	if (!pVictimController)
 		return;
 
-	if (pVictimController->m_iTeamNum() == CS_TEAM_CT)
+	const bool wasHuman = pVictimController->m_iTeamNum() == CS_TEAM_CT;
+	if (wasHuman)
 		pVictimController->SwitchTeam(CS_TEAM_T);
 
+	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController && pAttackerController->m_pInGameMoneyServices)
+	{
+		const int money = pAttackerController->m_pInGameMoneyServices->m_iAccount;
+		pAttackerController->m_pInGameMoneyServices->m_iAccount = std::min(16000, money + g_cvarZMInfectReward.Get());
+		ClientPrint(pAttackerController, HUD_PRINTTALK, ZM_PREFIX "Infecting humans earns $%d.", g_cvarZMInfectReward.Get());
+	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
 
 	ZM_FakePlayerDeath(pAttackerController, pVictimController, "knife", bDontBroadcast); // or any other killicon
@@ -711,7 +723,7 @@ void ZM_InitialInfection()
 	if (g_cvarZMRespawnDelay.Get() < 0.0f)
 		g_bRespawnEnabled = false;
 
-	SendHudMessageAll(4, EHudPriority::InfectionCountdown, "First infection has started!");
+	SendHudMessageAll(4, EHudPriority::InfectionCountdown, "<span color='#FF4444'>Infection has started!</span>");
 	ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "First infection has started! Good luck, survivors!");
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
 }
@@ -738,14 +750,9 @@ void ZM_StartInitialCountdown()
 
 		if (g_cvarZMInfectCountdown.Get() && g_iInfectionCountDown <= 60)
 		{
-			char classicSpawnMsg[256];
-
-			if (g_cvarZMInfectSpawnWarning.Get() && g_cvarZMInfectSpawnType.Get() == (int)EZMSpawnType::ZM_IN_PLACE)
-				V_snprintf(classicSpawnMsg, sizeof(classicSpawnMsg), "<span color='#940000'>WARNING: </span><span color='#FF3333'>Zombies will spawn between humans!</span><br>\u00A0<br>");
-			else
-				V_snprintf(classicSpawnMsg, sizeof(classicSpawnMsg), "");
-
-			SendHudMessageAll(2, EHudPriority::InfectionCountdown, "%sFirst infection in <span color='#00FF00'>%i %s</span>!", classicSpawnMsg, g_iInfectionCountDown, g_iInfectionCountDown == 1 ? "second" : "seconds");
+			// Single short HUD update per second; never stack white panels.
+			SendHudMessageAll(1, EHudPriority::InfectionCountdown,
+				"<span color='#FF4444'>Infection in</span> <span color='#FFFFFF'>%i</span>", g_iInfectionCountDown);
 
 			if (g_iInfectionCountDown % 5 == 0)
 				ClientPrintAll(HUD_PRINTTALK, "%sFirst infection in \7%i %s\1!", ZM_PREFIX, g_iInfectionCountDown, g_iInfectionCountDown == 1 ? "second" : "seconds");
@@ -1177,7 +1184,15 @@ void ZM_EndRound(int iTeamNum)
 
 void ZM_FinishRound(int iTeamNum)
 {
+	if (g_ZMRoundState == EZMRoundState::ROUND_END)
+		return;
 	g_ZMRoundState = EZMRoundState::ROUND_END;
+	if (iTeamNum == CS_TEAM_T)
+		SendHudMessageAll(5, EHudPriority::InfectionCountdown, "<span color='#FF4444'>Zombies won!</span>");
+	else if (iTeamNum == CS_TEAM_CT)
+		SendHudMessageAll(5, EHudPriority::InfectionCountdown, "<span color='#BEFFBE'>Humans won!</span>");
+	else
+		SendHudMessageAll(5, EHudPriority::InfectionCountdown, "Round ended in a draw.");
 	ZM_ToggleRespawn(true, false);
 
 	if (iTeamNum == CS_TEAM_CT)
@@ -1387,6 +1402,273 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 
 	}
 }
+
+
+// ZM.MS no-Workshop, chat-based classic numbered menus.
+// The selected team is rechecked for every purchase, not just when opening.
+enum class EZMMenu { Closed, Human, Zombie, Guns, Pistols, HumanItems, ZombieItems, ZombieClasses };
+static EZMMenu g_ZMMenu[MAX_PLAYERS] = {};
+static const char* const g_ZMGuns[] = {"weapon_ak47","weapon_m4a1","weapon_m4a1_silencer","weapon_awp","weapon_p90","weapon_xm1014","weapon_mp9","weapon_negev"};
+static const char* const g_ZMPistols[] = {"weapon_deagle","weapon_usp_silencer","weapon_glock","weapon_p250","weapon_fiveseven","weapon_tec9"};
+
+static bool ZM_Valid(CCSPlayerController* p) { return g_cvarZMEnable.Get() && p && p->IsConnected(); }
+static bool ZM_Allowed(CCSPlayerController* p, bool zombie)
+{
+	if (!ZM_Valid(p)) return false;
+	if (p->m_iTeamNum() != (zombie ? CS_TEAM_T : CS_TEAM_CT))
+	{
+		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "This menu is for %s only.", zombie ? "zombies" : "humans");
+		return false;
+	}
+	CCSPlayerPawn* pawn = p->GetPlayerPawn();
+	if (!pawn || !pawn->IsAlive() || g_ZMRoundState == EZMRoundState::ROUND_END)
+	{
+		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "You must be alive in an active round.");
+		return false;
+	}
+	return p->m_pInGameMoneyServices != nullptr;
+}
+static bool ZM_CanPay(CCSPlayerController* p, int price)
+{
+	if (!p || !p->m_pInGameMoneyServices) return false;
+	int money = p->m_pInGameMoneyServices->m_iAccount;
+	if (money < price)
+	{
+		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Not enough money ($%d needed, $%d available).", price, money);
+		return false;
+	}
+	return true;
+}
+static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
+{
+	if (!ZM_Valid(p)) return;
+	int slot = p->GetPlayerSlot();
+	if (slot < 0 || slot >= MAX_PLAYERS) return;
+	bool requiresHuman = page == EZMMenu::Human || page == EZMMenu::Guns || page == EZMMenu::Pistols || page == EZMMenu::HumanItems;
+	bool requiresZombie = page == EZMMenu::Zombie || page == EZMMenu::ZombieItems;
+	if ((requiresHuman && p->m_iTeamNum() != CS_TEAM_CT) || (requiresZombie && p->m_iTeamNum() != CS_TEAM_T))
+	{
+		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "This menu is not available for your team.");
+		return;
+	}
+	g_ZMMenu[slot] = page;
+	int money = p->m_pInGameMoneyServices ? static_cast<int>(p->m_pInGameMoneyServices->m_iAccount) : 0;
+	switch (page)
+	{
+		case EZMMenu::Human:
+			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN MENU | $%d", money);
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Guns  |  \x04!2\x01 Pistols  |  \x04!3\x01 Item Shop");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!4\x01 Choose Zombie Class (before infection)");
+			break;
+		case EZMMenu::Zombie:
+			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE MENU | $%d", money);
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Zombie Item Shop  |  \x04!2\x01 Zombie Classes");
+			break;
+		case EZMMenu::Guns:
+		case EZMMenu::Pistols: {
+			bool guns = page == EZMMenu::Guns;
+			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "%s | $%d", guns ? "GUNS" : "PISTOLS", money);
+			for (int i=0; i<(guns ? 8 : 6); i++)
+			{
+				const WeaponInfo_t* info = FindWeaponInfoByClass(guns ? g_ZMGuns[i] : g_ZMPistols[i]);
+				if (info) ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - $%d", i+1, info->m_pName, info->m_nPrice);
+			}
+			break;
+		}
+		case EZMMenu::HumanItems:
+			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN ITEM SHOP | $%d", money);
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $300  |  \x04!2\x01 Molotov $400");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $1200  |  \x04!4\x01 Armor $650");
+			break;
+		case EZMMenu::ZombieItems:
+			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE ITEM SHOP | $%d", money);
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 +2500 HP $1200  |  \x04!2\x01 +5000 HP $2200");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Rage +15%% Speed (this life) $2500");
+			break;
+		case EZMMenu::ZombieClasses: {
+			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE CLASSES (choice applies at next infection)");
+			std::vector<std::shared_ptr<ZRClass>> classes;
+			g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T, classes, p);
+			int index=0;
+			for (auto& cls : classes)
+			{
+				if (!cls || !cls->bEnabled || !V_stricmp(cls->szClassName.c_str(), "MotherZombie")) continue;
+				if (++index > 8) break;
+				ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - %d HP, speed %.2f", index, cls->szClassName.c_str(), cls->iHealth, cls->flSpeed);
+			}
+			if (!index) ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "No zombie classes available.");
+			break;
+		}
+		default: return;
+	}
+	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Select with !1, !2... | !0 closes | !zmenu goes back.");
+}
+static void ZM_BuyGun(CCSPlayerController* p, bool rifle, int num)
+{
+	if (!ZM_Allowed(p,false)) return;
+	if (num < 1 || num > (rifle ? 8 : 6)) return;
+	const WeaponInfo_t* info = FindWeaponInfoByClass(rifle ? g_ZMGuns[num-1] : g_ZMPistols[num-1]);
+	if (!info || !g_pZRWeaponConfig->FindWeapon(info->m_pClass))
+	{
+		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "This weapon is disabled.");
+		return;
+	}
+	if (!ZM_CanPay(p,info->m_nPrice)) return;
+	CCSPlayerPawn* pawn=p->GetPlayerPawn();
+	CCSPlayer_ItemServices* items=pawn->m_pItemServices();
+	CCSPlayer_WeaponServices* weapons=pawn->m_pWeaponServices();
+	if (!items || !weapons || !weapons->m_hMyWeapons()) return;
+	for (const auto& hWeapon : *weapons->m_hMyWeapons())
+	{
+		CBasePlayerWeapon* old=hWeapon.Get();
+		if (old && old->GetWeaponVData() && old->GetWeaponVData()->m_GearSlot() == (rifle ? GEAR_SLOT_RIFLE : GEAR_SLOT_PISTOL))
+		{
+			weapons->DropWeapon(old);
+			break;
+		}
+	}
+	if (!items->GiveNamedItemAws(info->m_pClass))
+	{
+		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Could not equip. No money charged.");
+		return;
+	}
+	p->m_pInGameMoneyServices->m_iAccount = p->m_pInGameMoneyServices->m_iAccount - info->m_nPrice;
+	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Equipped \x04%s\x01 for $%d.",info->m_pName,info->m_nPrice);
+}
+static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
+{
+	if (!ZM_Allowed(p,zombie)) return;
+	int cost = 0;
+	if (zombie) { const int costs[]={1200,2200,2500}; if (num<1 || num>3) return; cost=costs[num-1]; }
+	else { const int costs[]={300,400,1200,650}; if (num<1 || num>4) return; cost=costs[num-1]; }
+	if (!ZM_CanPay(p,cost)) return;
+	CCSPlayerPawn* pawn=p->GetPlayerPawn();
+	bool success=false;
+	if (!zombie)
+	{
+		if (num==1 || num==2)
+		{
+			CCSPlayer_ItemServices* items=pawn->m_pItemServices();
+			if (items) success=items->GiveNamedItem(num==1 ? "weapon_hegrenade" : "weapon_molotov")!=nullptr;
+		}
+		else if (num==3 && pawn->m_iHealth()<200) { pawn->m_iHealth=std::min(200,pawn->m_iHealth()+50); success=true; }
+		else if (num==4 && pawn->m_ArmorValue()<100) { pawn->m_ArmorValue=100; success=true; }
+	}
+	else
+	{
+		if ((num==1 || num==2) && pawn->m_iHealth()<60000)
+		{
+			int add=num==1 ? 2500 : 5000;
+			pawn->m_iMaxHealth=std::min(60000,pawn->m_iMaxHealth()+add);
+			pawn->m_iHealth=std::min(60000,pawn->m_iHealth()+add);
+			success=true;
+		}
+		else if (num==3)
+		{
+			ZEPlayer* ze=p->GetZEPlayer();
+			auto cls=ze ? ze->GetActiveZRClass() : nullptr;
+			if (ze && cls && ze->GetMaxSpeed()<cls->flSpeed*1.149f) { ze->SetMaxSpeed(cls->flSpeed*1.15f); success=true; }
+		}
+	}
+	if (!success) { ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Item unavailable or at its limit. No money charged."); return; }
+	p->m_pInGameMoneyServices->m_iAccount = p->m_pInGameMoneyServices->m_iAccount-cost;
+	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Purchased for $%d. Balance: $%d.",cost,static_cast<int>(p->m_pInGameMoneyServices->m_iAccount));
+}
+static void ZM_ChooseZombieClass(CCSPlayerController* p,int num)
+{
+	if (!ZM_Valid(p)) return;
+	std::vector<std::shared_ptr<ZRClass>> classes;
+	g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,classes,p);
+	int index=0;
+	for (auto& cls:classes)
+	{
+		if (!cls || !cls->bEnabled || !V_stricmp(cls->szClassName.c_str(),"MotherZombie")) continue;
+		if (++index==num && num<=8)
+		{
+			g_pUserPreferencesSystem->SetPreference(p->GetPlayerSlot(),ZOMBIE_CLASS_KEY_NAME,cls->szClassName.c_str());
+			ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Selected \x04%s\x01 for your next infection.",cls->szClassName.c_str());
+			return;
+		}
+	}
+	ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Invalid class number.");
+}
+static void ZM_Select(CCSPlayerController* p,int num)
+{
+	if (!ZM_Valid(p)) return;
+	int slot=p->GetPlayerSlot();
+	if (slot<0 || slot>=MAX_PLAYERS) return;
+	if (num==0) { g_ZMMenu[slot]=EZMMenu::Closed; ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Menu closed."); return; }
+	switch(g_ZMMenu[slot])
+	{
+		case EZMMenu::Human:
+			if (p->m_iTeamNum()!=CS_TEAM_CT) break;
+			if (num==1) ZM_ShowMenu(p,EZMMenu::Guns);
+			else if (num==2) ZM_ShowMenu(p,EZMMenu::Pistols);
+			else if (num==3) ZM_ShowMenu(p,EZMMenu::HumanItems);
+			else if (num==4) ZM_ShowMenu(p,EZMMenu::ZombieClasses);
+			return;
+		case EZMMenu::Zombie:
+			if (p->m_iTeamNum()!=CS_TEAM_T) break;
+			if (num==1) ZM_ShowMenu(p,EZMMenu::ZombieItems);
+			else if (num==2) ZM_ShowMenu(p,EZMMenu::ZombieClasses);
+			return;
+		case EZMMenu::Guns: ZM_BuyGun(p,true,num); return;
+		case EZMMenu::Pistols: ZM_BuyGun(p,false,num); return;
+		case EZMMenu::HumanItems: ZM_BuyItem(p,false,num); return;
+		case EZMMenu::ZombieItems: ZM_BuyItem(p,true,num); return;
+		case EZMMenu::ZombieClasses: ZM_ChooseZombieClass(p,num); return;
+		default: break;
+	}
+	ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Type !zmenu to open the correct team menu.");
+}
+CON_COMMAND_CHAT(zmenu,"- ZombieMod team menu") {
+	if (!ZM_Valid(player)) return;
+	if (player->m_iTeamNum()==CS_TEAM_CT) ZM_ShowMenu(player,EZMMenu::Human);
+	else if (player->m_iTeamNum()==CS_TEAM_T) ZM_ShowMenu(player,EZMMenu::Zombie);
+	else ClientPrint(player,HUD_PRINTTALK,ZM_PREFIX "Join a team. You may choose a class with !zombieclass.");
+}
+CON_COMMAND_CHAT(guns,"- Human guns menu") {
+	if (!ZM_Valid(player)) return;
+	if (args.ArgC()>1) ZM_BuyGun(player,true,atoi(args[1]));
+	else ZM_ShowMenu(player,EZMMenu::Guns);
+}
+CON_COMMAND_CHAT(pistols,"- Human pistols menu") {
+	if (!ZM_Valid(player)) return;
+	if (args.ArgC()>1) ZM_BuyGun(player,false,atoi(args[1]));
+	else ZM_ShowMenu(player,EZMMenu::Pistols);
+}
+CON_COMMAND_CHAT(itemshop,"- Human/zombie-only item shop") {
+	if (!ZM_Valid(player)) return;
+	if (player->m_iTeamNum()==CS_TEAM_CT) {
+		if (args.ArgC()>1) ZM_BuyItem(player,false,atoi(args[1]));
+		else ZM_ShowMenu(player,EZMMenu::HumanItems);
+	} else if (player->m_iTeamNum()==CS_TEAM_T) {
+		if (args.ArgC()>1) ZM_BuyItem(player,true,atoi(args[1]));
+		else ZM_ShowMenu(player,EZMMenu::ZombieItems);
+	} else ClientPrint(player,HUD_PRINTTALK,ZM_PREFIX "Item shop is only available to playing teams.");
+}
+CON_COMMAND_CHAT(zombieclass,"- Choose zombie class before infection") {
+	if (!ZM_Valid(player)) return;
+	if (args.ArgC()>1) ZM_ChooseZombieClass(player,atoi(args[1]));
+	else ZM_ShowMenu(player,EZMMenu::ZombieClasses);
+}
+CON_COMMAND_CHAT(zmselect,"- Select numbered menu option") {
+	if (!ZM_Valid(player)) return;
+	if (args.ArgC()>1) ZM_Select(player,atoi(args[1]));
+	else ClientPrint(player,HUD_PRINTTALK,ZM_PREFIX "Usage: !zmselect 1");
+}
+static void ZM_NumberOption(const CCommand& args,CCSPlayerController* player) {
+	if (player && args.ArgC()>0) ZM_Select(player,atoi(args[0]));
+}
+static bool g_ZMNumberMenuCommands = []() {
+	for(int n=0;n<=8;n++) {
+		std::string number=std::to_string(n);
+		CChatCommand::Create(number.c_str(),ZM_NumberOption,"- ZM.MS menu option",ADMFLAG_NONE,CMDFLAG_NOHELP);
+	}
+	CChatCommand::Create("shop",itemshop_callback,"- Team item shop");
+	CChatCommand::Create("select",zmselect_callback,"- Select menu option");
+	return true;
+}();
 
 CON_COMMAND_CHAT(zmsounds, "- Toggle zombie sounds")
 {
@@ -1634,6 +1916,7 @@ CON_COMMAND_CHAT(zmclass, "<teamname/class name/number> - Find and select your Z
 
 		if (bClassMatches)
 		{
+			if (!V_stricmp(sClassName, "MotherZombie")) { ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Mother Zombie cannot be selected manually."); return; }
 			ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Your %s class is now set to \x10%s\x1.", pClass->iTeam == CS_TEAM_CT ? "Human" : "Zombie", sClassName);
 			g_pUserPreferencesSystem->SetPreference(iSlot, pClass->iTeam == CS_TEAM_CT ? HUMAN_CLASS_KEY_NAME : ZOMBIE_CLASS_KEY_NAME, sClassName);
 			return;

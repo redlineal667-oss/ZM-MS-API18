@@ -24,6 +24,7 @@
 #include "engine2/igameeventsystem.h"
 #include "entity/cgamerules.h"
 #include "gameevents.pb.h"
+#include <algorithm>
 #include "networksystem/inetworkmessages.h"
 
 CConVar<bool> g_cvarFixHudFlashing("cs2f_fix_hud_flashing", FCVAR_NONE, "Whether to fix hud flashing using a workaround, this BREAKS warmup so pick one or the other", false);
@@ -61,7 +62,8 @@ void CreateHudMessage(std::shared_ptr<CHudMessage> pHudMessage)
 		return;
 
 	pEvent->SetString("loc_token", pHudMessage->GetMessage());
-	pEvent->SetInt("duration", pHudMessage->GetDuration() + g_cvarHudDurationLeeway.Get());
+	const bool bCountdown = pHudMessage->GetPriority() == EHudPriority::InfectionCountdown;
+	pEvent->SetInt("duration", bCountdown ? std::max(1,pHudMessage->GetDuration()) : pHudMessage->GetDuration() + g_cvarHudDurationLeeway.Get());
 	pEvent->SetInt("userid", -1);
 
 	NetMessageInfo_t* pMsg = g_pNetworkMessages->FindNetworkMessageById(GE_Source1LegacyGameEvent);
@@ -77,6 +79,10 @@ void CreateHudMessage(std::shared_ptr<CHudMessage> pHudMessage)
 			filter.AddRecipient(hPlayer.Get()->GetPlayerSlot());
 
 	// Store the new hud message
+	// Keep a single countdown entry to avoid bright/white overlapping survival HUDs.
+	if (pHudMessage->GetPriority() == EHudPriority::InfectionCountdown)
+		g_vecHudMessages.erase(std::remove_if(g_vecHudMessages.begin(),g_vecHudMessages.end(),
+			[](const std::shared_ptr<CHudMessage>& msg) { return msg->GetPriority() == EHudPriority::InfectionCountdown; }),g_vecHudMessages.end());
 	g_vecHudMessages.push_back(pHudMessage);
 
 	// Start a timer to remove this hud message after its duration passes

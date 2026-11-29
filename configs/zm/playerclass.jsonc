@@ -77,6 +77,24 @@
 			"health_regen_count": 250,
 			"health_regen_interval": 5.0
 		},
+        "Runner": {
+            "enabled": true, "team_default": false, "base": "ZombieClass1",
+            "health": 6500, "speed": 1.20, "knockback": 1.35,
+            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
+                        "color": "245 160 75", "skins": [0]}]
+        },
+        "Tank": {
+            "enabled": true, "team_default": false, "base": "ZombieClass1",
+            "health": 16000, "speed": 0.82, "knockback": 0.60,
+            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
+                        "color": "95 165 122", "skins": [0]}]
+        },
+        "Leaper": {
+            "enabled": true, "team_default": false, "base": "ZombieClass1",
+            "health": 8000, "speed": 1.06, "gravity": 0.72,
+            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
+                        "color": "125 125 230", "skins": [0]}]
+        },
 		// special class that the first batch of zombie will be assigned to
 		"MotherZombie": {
 			"enabled": true,
