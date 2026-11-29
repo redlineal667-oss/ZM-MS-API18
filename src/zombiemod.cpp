@@ -857,11 +857,13 @@ void ZM_InitialInfection()
     // Play eight-second segments of the supplied 3-minute fight track.
     // Round-scoped timers stop re-triggering on round end or map change.
     if(g_cvarZMUserFightMusic.Get() && g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
+    {
         CTimer::Create(0.4f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
             if(g_ZMRoundState!=EZMRoundState::POST_INFECTION)return -1.f;
             ZM_UserAudioAll("zmms.audio.round.fight");
             return 8.4f;
         });
+    }
 	ZMMS_StartStatusHud();
 }
 
