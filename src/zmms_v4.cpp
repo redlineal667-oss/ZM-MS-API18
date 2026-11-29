@@ -1,6 +1,7 @@
 // ZM.MS ZombieMod V4: original gameplay expansion, no Workshop required.
 #include "zmms_v4.h"
 #include "zombiemod.h"
+#include "zmms_nightfall.h"
 #include "commands.h"
 #include "playermanager.h"
 #include "hud_manager.h"
@@ -8,17 +9,18 @@
 #include <cmath>
 #include <string>
 
-CConVar<float> zmms_damage_reward_scale("zmms_damage_reward_scale", FCVAR_NONE, "Default human cash reward per zombie damage point; legacy zm_damage_cash_scale overrides if positive.", 0.20f, true, 0.0f, true, 10.0f);
-CConVar<int> zmms_kill_reward("zmms_kill_reward", FCVAR_NONE, "Human reward for killing a zombie.", 500, true, 0, true, 16000);
-CConVar<int> zmms_win_reward("zmms_win_reward", FCVAR_NONE, "Living winner round bonus.", 750, true, 0, true, 16000);
-CConVar<int> zmms_mother_reward("zmms_mother_reward", FCVAR_NONE, "First infected reward.", 500, true, 0, true, 16000);
-CConVar<int> zmms_money_cap("zmms_money_cap", FCVAR_NONE, "ZM.MS reward wallet cap.", 16000, true, 1000, true, 16000);
+CConVar<float> zmms_damage_reward_scale("zmms_damage_reward_scale", FCVAR_NONE, "Default human cash reward per zombie damage point; legacy zm_damage_cash_scale overrides if positive.", 0.01f, true, 0.0f, true, 10.0f);
+CConVar<int> zmms_kill_reward("zmms_kill_reward", FCVAR_NONE, "Human reward for killing a zombie.", 120, true, 0, true, 65535);
+CConVar<int> zmms_win_reward("zmms_win_reward", FCVAR_NONE, "Living winner round bonus.", 60, true, 0, true, 65535);
+CConVar<int> zmms_mother_reward("zmms_mother_reward", FCVAR_NONE, "First infected reward.", 100, true, 0, true, 65535);
+CConVar<int> zmms_money_cap("zmms_money_cap", FCVAR_NONE, "ZM.MS reward wallet cap.", 65535, true, 1000, true, 65535);
 CConVar<float> zmms_ability_cooldown("zmms_ability_cooldown", FCVAR_NONE, "Class ability cooldown in seconds.", 35.f, true, 10.f, true, 120.f);
 CConVar<bool> zmms_hud_enabled("zmms_hud_enabled", FCVAR_NONE, "Periodic survivor count HUD.", true);
 CConVar<float> zmms_hud_interval("zmms_hud_interval", FCVAR_NONE, "Seconds between HUD updates.", 9.f, true, 6.f, true, 30.f);
 
 struct ZMMSRoundInfo { float nextAbility=0.f; int infections=0, kills=0, earnings=0; };
 static ZMMSRoundInfo g_round[MAX_PLAYERS]{};
+static float g_damageCarry[MAX_PLAYERS]{};
 static int Slot(CCSPlayerController* p)
 {
     if (!p || !p->IsConnected()) return -1;
@@ -36,8 +38,8 @@ static int Reward(CCSPlayerController* p,int amount)
     g_round[slot].earnings+=earned;
     return earned;
 }
-void ZMMS_ResetRound() { for(auto& state:g_round) state={}; }
-void ZMMS_ResetClient(int slot) { if(slot>=0 && slot<MAX_PLAYERS) g_round[slot]={}; }
+void ZMMS_ResetRound() { for(auto& state:g_round) state={}; for(float& c:g_damageCarry) c=0.f; }
+void ZMMS_ResetClient(int slot) { if(slot>=0 && slot<MAX_PLAYERS) {g_round[slot]={};g_damageCarry[slot]=0.f;} }
 void ZMMS_RecordInfection(CCSPlayerController* attacker,int reward)
 {
     int slot=Slot(attacker);
@@ -50,9 +52,12 @@ void ZMMS_RewardMother(CCSPlayerController* p)
 }
 void ZMMS_RewardHumanDamage(CCSPlayerController* p,float damage,float scale)
 {
-    if(Slot(p)<0 || p->m_iTeamNum()!=CS_TEAM_CT || damage<=0) return;
+    int slot = Slot(p);
+    if(slot<0 || p->m_iTeamNum()!=CS_TEAM_CT || damage<=0) return;
     const float appliedScale = scale > 0.0f ? scale : zmms_damage_reward_scale.Get();
-    Reward(p,std::clamp(static_cast<int>(damage*appliedScale),0,500));
+    g_damageCarry[slot] += std::clamp(damage,0.f,10000.f) * appliedScale;
+    int whole = std::clamp(static_cast<int>(g_damageCarry[slot]),0,500);
+    if(whole>0) { g_damageCarry[slot] -= whole; Reward(p,whole); }
 }
 void ZMMS_RewardKill(IGameEvent* event)
 {
@@ -95,7 +100,7 @@ void ZMMS_StartStatusHud()
     // Sending one short message every 9s avoids excessive survival panel overlays.
     CTimer::Create(6.f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
         if(!g_cvarZMEnable.Get() || g_ZMRoundState!=EZMRoundState::POST_INFECTION) return -1.f;
-        if(zmms_hud_enabled.Get())
+        if(zmms_hud_enabled.Get() && !ZMNF_IsEnabled())
         {
             int humans=0,zombies=0;AliveCounts(humans,zombies);
             if(humans+zombies>=2)
