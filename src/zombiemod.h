@@ -33,6 +33,7 @@ extern CConVar<bool> g_cvarZMEnable;
 extern CConVar<bool> g_cvarZMInfiniteAmmo;
 extern CConVar<bool> g_cvarZMNightfallWorkshop;
 extern CConVar<bool> g_cvarZMBlockRadios;
+extern CConVar<bool> g_cvarZMNoGroundGuns;
 extern CConVar<int> g_cvarZMInfiniteAmmoTotal;
 extern CConVar<bool> g_cvarZMUserPresToFile;
 
