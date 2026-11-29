@@ -205,6 +205,7 @@ void Draw(CCSPlayerController* p) {
         hud->SetHasClass(id, "selected", shown && index == st.selected, p);
     }
     hud->SetHasClass("MenuRoot", "opened", true, p);
+    hud->SetHasClass("NightfallScreen", "menu-open", true, p);
     hud->SetInputCaptureEnabled(false, p); // W/S/A/D/E/R are game-button edges.
     RefreshOverlay(p);
 }
@@ -335,6 +336,7 @@ void ZMNF_Close(CCSPlayerController* p) {
     s_state[slot].selected = 0;
     if (auto* hud = s_layout.Get()) {
         hud->SetHasClass("MenuRoot", "opened", false, p);
+        hud->SetHasClass("NightfallScreen", "menu-open", false, p);
         hud->SetInputCaptureEnabled(false, p);
         RefreshOverlay(p);
     }
@@ -397,6 +399,7 @@ void ZMNF_ResetRound() {
             auto* p = CCSPlayerController::FromSlot(i);
             if (!Valid(p)) continue;
             hud->SetHasClass("MenuRoot", "opened", false, p);
+            hud->SetHasClass("NightfallScreen", "menu-open", false, p);
             hud->SetInputCaptureEnabled(false, p);
             RefreshOverlay(p);
         }
