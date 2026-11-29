@@ -61,7 +61,7 @@ int Slot(CCSPlayerController* p) {
     return (n >= 0 && n < Slots) ? n : -1;
 }
 void RefreshOverlay(CCSPlayerController* p);
-void Draw(CCSPlayerController* p);
+void DrawNightfallMenu(CCSPlayerController* p);
 void Poll();
 
 CCSCustomHudLayout* Layout() {
@@ -91,7 +91,7 @@ CCSCustomHudLayout* Layout() {
             if (button == "BtnPageNext" || button == "BtnPagePrev") {
                 int dir = button == "BtnPageNext" ? Rows : -Rows;
                 s_state[slot].selected = std::max(0, s_state[slot].selected + dir);
-                Draw(p);
+                DrawNightfallMenu(p);
                 return;
             }
             const std::string prefix = "OptionButton";
@@ -101,7 +101,7 @@ CCSCustomHudLayout* Layout() {
                 if (n < 1 || n > Rows) return;
                 int selection = (s_state[slot].selected / Rows) * Rows + n - 1;
                 ZM_MenuSelectNative(p, selection + 1);
-                Draw(p);
+                DrawNightfallMenu(p);
             }
         });
     }
@@ -174,7 +174,7 @@ void Set(CCSCustomHudLayout* hud, CCSPlayerController* p,
          const std::string& panel, const std::string& var, const std::string& val) {
     hud->SetDialogVariableString(panel, var, val, p);
 }
-void Draw(CCSPlayerController* p) {
+void DrawNightfallMenu(CCSPlayerController* p) {
     const int slot = Slot(p);
     CCSCustomHudLayout* hud = Layout();
     if (slot < 0 || !hud || !s_state[slot].open) return;
@@ -282,7 +282,7 @@ void Poll() {
                     } else if (edges & IN_USE) {
                         int selected = st.selected + 1;
                         ZM_MenuSelectNative(p, selected);
-                        if (st.open) Draw(p);
+                        if (st.open) DrawNightfallMenu(p);
                     } else {
                         auto items = Entries(p, st.page);
                         int count = static_cast<int>(items.size());
@@ -294,7 +294,7 @@ void Poll() {
                             else if (edges & IN_BACK) st.selected = st.selected >= last ? first : st.selected + 1;
                             else if (edges & IN_MOVELEFT) st.selected = std::max(0, first - Rows);
                             else if (edges & IN_MOVERIGHT) st.selected = std::min(count - 1, first + Rows);
-                            if (old != st.selected) Draw(p);
+                            if (old != st.selected) DrawNightfallMenu(p);
                         }
                     }
                 }
@@ -325,7 +325,7 @@ bool ZMNF_ShowPage(CCSPlayerController* p, int page) {
             if (buttons) st.lastButtons = buttons[0];
         }
     }
-    Draw(p);
+    DrawNightfallMenu(p);
     return true;
 }
 void ZMNF_Close(CCSPlayerController* p) {
