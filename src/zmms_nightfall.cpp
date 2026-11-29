@@ -130,10 +130,10 @@ std::vector<std::string> Entries(CCSPlayerController* p, int page) {
     switch (page) {
         case 1: return {"GUNS MENU", "PISTOLS", "HUMAN ITEMS", "ZOMBIE CLASS"};
         case 2: return {"ZOMBIE ITEMS", "ZOMBIE CLASSES", "CLASS ABILITY"};
-        case 5: return {"HE GRENADE  |  $300", "FIRE GRENADE  |  $400",
-                        "MEDKIT  +50 HP  |  $1200", "ARMOR  |  $650"};
-        case 6: return {"+2500 HP  |  $1200", "+5000 HP  |  $2200",
-                        "RAGE  +15% SPEED  |  $2500"};
+        case 5: return {"HE GRENADE  |  $90", "FIRE GRENADE  |  $140",
+                        "MEDKIT  +50 HP  |  $125", "ARMOR  +100 AP  |  $160"};
+        case 6: return {"+2500 HP  |  $160", "+5000 HP  |  $320",
+                        "RAGE  +15% SPEED  |  $200"};
         case 3: case 4: {
             const char* guns[] = {
                 "weapon_ak47", "weapon_m4a1", "weapon_m4a1_silencer", "weapon_awp",
@@ -148,8 +148,7 @@ std::vector<std::string> Entries(CCSPlayerController* p, int page) {
             for (int i = 0; i < count; ++i) {
                 const char* classname = page == 3 ? guns[i] : pistols[i];
                 const WeaponInfo_t* w = FindWeaponInfoByClass(classname);
-                out.emplace_back(std::string(w && w->m_pName ? w->m_pName : classname) +
-                                  "  |  $" + std::to_string(w ? w->m_nPrice : 0));
+                out.emplace_back(std::string(w && w->m_pName ? w->m_pName : classname) + "  |  FREE");
             }
             return out;
         }
