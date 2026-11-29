@@ -1637,30 +1637,71 @@ static void ZM_NightfallPlayMenuSound(CCSPlayerController* p,bool select=false)
 static bool ZM_NightfallReady() { return g_cvarZMNightfallWorkshop.Get() && g_hNightfallLayout.Get() != nullptr; }
 static void ZM_NightfallRefresh(CCSPlayerController* p)
 {
-    if(!p || !ZM_NightfallReady()) return;
+    if(!p || !ZM_NightfallReady())return;
     const int slot=p->GetPlayerSlot();
     if(slot<0 || slot>=MAX_PLAYERS) return;
-    CCSCustomHudLayout* ui=g_hNightfallLayout.Get();
+    auto* ui=g_hNightfallLayout.Get();
     const EZMMenu page=g_ZMMenu[slot];
     const bool opened=page!=EZMMenu::Closed;
     ui->SetHasClass("MenuRoot","opened",opened,p);
     ui->SetHasClass("NightfallScreen","menu-open",opened,p);
-    if(!opened) return;
+    ui->SetHasClass("MenuHintRoot","visible",!opened,p);
+    ui->SetInputCaptureEnabled(opened,p);
+    if(!opened)return;
     const int count=ZM_NightfallCount(page,p);
-    const int pages=std::max(1,(count+3)/4);
-    const int currentPage=std::clamp(g_NightfallPage[slot],0,pages-1);
-    g_NightfallPage[slot]=currentPage;
-    const std::string title=std::string(ZM_NightfallTitle(page))+" - "+std::to_string(currentPage+1)+"/"+std::to_string(pages);
-    ui->SetDialogVariableString("PageTitle","pageTitle",title,p);
-    for(int i=0;i<4;i++)
+    const int pages=std::max(1,(count+kNightfallPageSize-1)/kNightfallPageSize);
+    const int current=std::clamp(g_NightfallPage[slot],0,pages-1);
+    g_NightfallPage[slot]=current;
+    ui->SetDialogVariableString("PageTitle","pageTitle",ZM_NightfallTitle(page),p);
+    ui->SetDialogVariableString("PageIndicator","pageIndicator",
+        "PAGE "+std::to_string(current+1)+" / "+std::to_string(pages),p);
+    ui->SetHasClass("BtnPagePrev","disabled",current==0,p);
+    ui->SetHasClass("BtnPageNext","disabled",current+1>=pages,p);
+    ui->SetDialogVariableString("PageSubtitle","pageSubtitle",
+        (page==EZMMenu::Human || page==EZMMenu::Zombie)?"SELECT A CATEGORY":
+        page==EZMMenu::Profile?"RANK SYSTEM IN DEVELOPMENT":"CLICK AN ITEM TO SELECT",p);
+    // Profile fields use native flags and stored preferences, not invented XP.
+    ui->SetDialogVariableString("ProfileName","profileName",p->GetPlayerName(),p);
+    std::string rank="UNRANKED";
+    if(auto* ze=p->GetZEPlayer())
     {
-        const int index=currentPage*4+i;
+        if(ze->IsAdminFlagSet(ADMFLAG_ROOT))rank="OWNER";
+        else if(ze->IsAdminFlagSet(ADMFLAG_GENERIC))rank="ADMIN";
+        else if(ze->IsAdminFlagSet(ADMFLAG_CUSTOM1))rank="VIP";
+    }
+    ui->SetDialogVariableString("ProfileRank","profileRank",rank,p);
+    std::string firstSeen="NOT RECORDED";
+    int played=0;
+    if(g_pUserPreferencesSystem && p->GetZEPlayer() && p->GetZEPlayer()->IsAuthenticated())
+    {
+        const char* stored=g_pUserPreferencesSystem->GetPreference(slot,"zmms_profile_first_seen","");
+        if(!stored || !*stored)
+        {
+            const std::time_t now=std::time(nullptr);
+            const std::tm* tm=std::gmtime(&now);
+            char date[32]="";
+            if(tm)std::strftime(date,sizeof(date),"%Y-%m-%d",tm);
+            if(*date)
+            {
+                g_pUserPreferencesSystem->SetPreference(slot,"zmms_profile_first_seen",date);
+                firstSeen=date;
+            }
+        }
+        else firstSeen=stored;
+        played=g_pUserPreferencesSystem->GetPreferenceInt(slot,"zmms_profile_rounds",0);
+    }
+    ui->SetDialogVariableString("ProfileJoined","profileJoined",firstSeen,p);
+    ui->SetDialogVariableString("ProfileRounds","profileRounds",std::to_string(played),p);
+    const int cash=p->m_pInGameMoneyServices?static_cast<int>(p->m_pInGameMoneyServices->m_iAccount):0;
+    ui->SetDialogVariableString("ProfileMoney","profileMoney","$"+std::to_string(cash),p);
+    for(int i=0;i<kNightfallPageSize;i++)
+    {
+        const int index=current*kNightfallPageSize+i;
         const bool visible=index<count;
         const std::string n=std::to_string(i+1);
-        ui->SetDialogVariableString("OptionText"+n,"optionText"+n,visible?ZM_NightfallEntry(page,index,p):"",p);
-        ui->SetDialogVariableString("OptionPrice"+n,"optionPrice"+n,"",p);
+        ui->SetDialogVariableString("OptionText"+n,"optionText"+n,
+            visible?ZM_NightfallEntry(page,index,p):"",p);
         ui->SetHasClass("OptionButton"+n,"hidden",!visible,p);
-        ui->SetHasClass("OptionButton"+n,"kb-selected",visible && i==g_NightfallCursor[slot],p);
     }
 }
 // Authoritative zombie hit feedback: updated only when a human damages an actual zombie.
@@ -1728,6 +1769,7 @@ static void ZM_NightfallPushHud()
         if(!player || !player->IsConnected() || player->IsBot()) continue;
         // Permanent independent overlay: never hide when another HUD or menu opens.
         ui->SetHasClass("TeamCountRoot","visible",true,player);
+        ui->SetHasClass("MenuHintRoot","visible",g_ZMMenu[i]==EZMMenu::Closed,player);
         ui->SetDialogVariableString("HumanCountText","humans","HUMANS: "+std::to_string(humans),player);
         ui->SetDialogVariableString("ZombieCountText","zombies","ZOMBIES: "+std::to_string(zombies),player);
         const bool shown=countdown || outbreak || winner;
@@ -1765,16 +1807,27 @@ static void ZM_NightfallNotifyInfection(CCSPlayerController* player)
 }
 static void ZM_NightfallClose(CCSPlayerController* p)
 {
-    ZM_NightfallPlayMenuSound(p,true);
-    if(!p) return;
+    if(!p)return;
     const int slot=p->GetPlayerSlot();
-    if(slot<0 || slot>=MAX_PLAYERS) return;
+    if(slot<0 || slot>=MAX_PLAYERS)return;
     g_ZMMenu[slot]=EZMMenu::Closed;
+    g_NightfallPage[slot]=0;
     if(ZM_NightfallReady())
     {
-        CCSCustomHudLayout* ui=g_hNightfallLayout.Get();
+        auto* ui=g_hNightfallLayout.Get();
         ui->SetHasClass("MenuRoot","opened",false,p);
         ui->SetHasClass("NightfallScreen","menu-open",false,p);
+        ui->SetHasClass("MenuHintRoot","visible",true,p);
+        ui->SetInputCaptureEnabled(false,p);
+    }
+}
+static void ZM_NightfallCloseAll()
+{
+    if(!ZM_NightfallReady() || !GetGlobals())return;
+    for(int i=0;i<GetGlobals()->maxClients;i++)
+    {
+        auto* p=CCSPlayerController::FromSlot(i);
+        if(p && p->IsConnected() && !p->IsBot())ZM_NightfallClose(p);
     }
 }
 bool ZM_IsMenuOpen(int slot)
@@ -1783,62 +1836,15 @@ bool ZM_IsMenuOpen(int slot)
            slot>=0 && slot<MAX_PLAYERS && g_ZMMenu[slot]!=EZMMenu::Closed;
 }
 static void ZM_Select(CCSPlayerController* p,int num);
+// Native mouse clicks come from CS_UM_CustomHudClicked, not movement keys.
 static float ZM_NightfallPoll()
 {
-    if(!g_cvarZMEnable.Get() || !ZM_NightfallReady() || !GetGlobals()) return 0.09f;
+    if(!g_cvarZMEnable.Get() || !ZM_NightfallReady() || !GetGlobals()) return 0.20f;
     ZM_NightfallPushHud();
-    for(int slot=0;slot<GetGlobals()->maxClients && slot<MAX_PLAYERS;slot++)
-    {
-        auto* p=CCSPlayerController::FromSlot(slot);
-        if(!p || !p->IsConnected() || g_ZMMenu[slot]==EZMMenu::Closed)
-        {
-            g_NightfallLastButtons[slot]=0;continue;
-        }
-        auto* pawn=p->GetPlayerPawn();
-        auto* movement=pawn?pawn->m_pMovementServices():nullptr;
-        if(!movement) continue;
-        const uint64 buttons=*movement->m_nButtons().m_pButtonStates();
-        const uint64 pressed=buttons & ~g_NightfallLastButtons[slot];
-        g_NightfallLastButtons[slot]=buttons;
-        if(pressed&IN_RELOAD) {ZM_NightfallClose(p);continue;}
-        const int count=ZM_NightfallCount(g_ZMMenu[slot],p);
-        if(count<=0) continue;
-        const int pages=(count+3)/4;
-        const int page=g_NightfallPage[slot];
-        const int pageRows=std::min(4,count-page*4);
-        bool moved=false;
-        // A never wraps backward from page 1. D never wraps past the last.
-        if((pressed&IN_MOVELEFT) && page>0)
-        {g_NightfallPage[slot]--;g_NightfallCursor[slot]=0;moved=true;}
-        else if((pressed&IN_MOVERIGHT) && page+1<pages)
-        {g_NightfallPage[slot]++;g_NightfallCursor[slot]=0;moved=true;}
-        else if(pressed&IN_FORWARD)
-        {
-            if(g_NightfallCursor[slot]>0){g_NightfallCursor[slot]--;moved=true;}
-            else if(g_NightfallPage[slot]>0)
-            {
-                g_NightfallPage[slot]--;
-                g_NightfallCursor[slot]=std::min(3,count-g_NightfallPage[slot]*4-1);
-                moved=true;
-            }
-        }
-        else if(pressed&IN_BACK)
-        {
-            if(g_NightfallCursor[slot]+1<pageRows){g_NightfallCursor[slot]++;moved=true;}
-            else if(g_NightfallPage[slot]+1<pages)
-            {g_NightfallPage[slot]++;g_NightfallCursor[slot]=0;moved=true;}
-        }
-        if(moved) ZM_NightfallPlayMenuSound(p);
-        if(pressed&IN_USE)
-        {
-            ZM_NightfallPlayMenuSound(p,true);
-            ZM_Select(p,g_NightfallPage[slot]*4+g_NightfallCursor[slot]+1);
-        }
-        if(pressed) ZM_NightfallRefresh(p);
-    }
-    return 0.09f;
+    return 0.20f;
 }
 static void ZM_ShowMenu(CCSPlayerController* p,EZMMenu page);
+static void ZM_NightfallClick(CCSPlayerController* p,CCSCustomHudLayout* layout,const std::string& button);
 static void ZM_NightfallStartRound()
 {
     g_NightfallInfectionRemaining=0;
@@ -1849,8 +1855,7 @@ static void ZM_NightfallStartRound()
     for(int i=0;i<MAX_PLAYERS;i++)
     {
         g_ZMMenu[i]=EZMMenu::Closed;
-        g_NightfallCursor[i]=g_NightfallPage[i]=0;
-        g_NightfallLastButtons[i]=0;
+        g_NightfallPage[i]=0;
         g_NightfallHitEpoch[i]++;
         g_NightfallInfectionEpoch[i]++;
     }
@@ -1866,6 +1871,10 @@ static void ZM_NightfallStartRound()
     // state. Otherwise a menu or winner banner opened in the prior round can
     // remain visible after the round-scoped CTimer is cancelled.
     auto* ui=g_hNightfallLayout.Get();
+    // The callback is registered on the current map's layout entity.
+    ui->SetClickCallback([](CCSPlayerController* p,CCSCustomHudLayout* layout,const std::string& id){
+        ZM_NightfallClick(p,layout,id);
+    });
     if (GetGlobals())
     {
         for (int slot=0;slot<GetGlobals()->maxClients;slot++)
@@ -1877,6 +1886,8 @@ static void ZM_NightfallStartRound()
             ui->SetHasClass("WinnerRoot","visible",false,player);
             ui->SetHasClass("InfectedRoot","visible",false,player);
             ui->SetHasClass("HitBanner","visible",false,player);
+            ui->SetHasClass("MenuHintRoot","visible",true,player);
+            ui->SetInputCaptureEnabled(false,player);
         }
     }
     CTimer::Create(0.09f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){return ZM_NightfallPoll();});
