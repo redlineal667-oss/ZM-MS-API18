@@ -1511,19 +1511,19 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 			for (int i=0; i<(guns ? 8 : 6); i++)
 			{
 				const WeaponInfo_t* info = FindWeaponInfoByClass(guns ? g_ZMGuns[i] : g_ZMPistols[i]);
-				if (info) ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - $%d", i+1, info->m_pName, info->m_nPrice);
+				if (info) ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - FREE", i+1, info->m_pName);
 			}
 			break;
 		}
 		case EZMMenu::HumanItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN ITEM SHOP | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $300  |  \x04!2\x01 Molotov $400");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $1200  |  \x04!4\x01 Armor $650");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $90  |  \x04!2\x01 Molotov $140");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $125  |  \x04!4\x01 Armor +100 AP $160");
 			break;
 		case EZMMenu::ZombieItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE ITEM SHOP | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 +2500 HP $1200  |  \x04!2\x01 +5000 HP $2200");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Rage +15%% Speed (this life) $2500");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 +2500 HP $160  |  \x04!2\x01 +5000 HP $320");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Rage +15%% Speed (this life) $200");
 			break;
 		case EZMMenu::ZombieClasses: {
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE CLASSES (choice applies at next infection)");
@@ -1553,7 +1553,7 @@ static void ZM_BuyGun(CCSPlayerController* p, bool rifle, int num)
 		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "This weapon is disabled.");
 		return;
 	}
-	if (!ZM_CanPay(p,info->m_nPrice)) return;
+	// Classic Zombie Plague: selecting a primary or pistol is FREE.
 	CCSPlayerPawn* pawn=p->GetPlayerPawn();
 	CCSPlayer_ItemServices* items=pawn->m_pItemServices();
 	CCSPlayer_WeaponServices* weapons=pawn->m_pWeaponServices();
@@ -1572,15 +1572,14 @@ static void ZM_BuyGun(CCSPlayerController* p, bool rifle, int num)
 		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Could not equip. No money charged.");
 		return;
 	}
-	p->m_pInGameMoneyServices->m_iAccount = p->m_pInGameMoneyServices->m_iAccount - info->m_nPrice;
-	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Equipped \x04%s\x01 for $%d.",info->m_pName,info->m_nPrice);
+	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Equipped \x04%s\x01.",info->m_pName);
 }
 static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 {
 	if (!ZM_Allowed(p,zombie)) return;
 	int cost = 0;
-	if (zombie) { const int costs[]={1200,2200,2500}; if (num<1 || num>3) return; cost=costs[num-1]; }
-	else { const int costs[]={300,400,1200,650}; if (num<1 || num>4) return; cost=costs[num-1]; }
+	if (zombie) { const int costs[]={160,320,200}; if (num<1 || num>3) return; cost=costs[num-1]; }
+	else { const int costs[]={90,140,125,160}; if (num<1 || num>4) return; cost=costs[num-1]; }
 	if (!ZM_CanPay(p,cost)) return;
 	CCSPlayerPawn* pawn=p->GetPlayerPawn();
 	bool success=false;
@@ -1592,7 +1591,7 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 			if (items) success=items->GiveNamedItem(num==1 ? "weapon_hegrenade" : "weapon_molotov")!=nullptr;
 		}
 		else if (num==3 && pawn->m_iHealth()<200) { pawn->m_iHealth=std::min(200,pawn->m_iHealth()+50); success=true; }
-		else if (num==4) { CCSPlayer_ItemServices* items=pawn->m_pItemServices(); if (items) { items->GiveNamedItem("item_kevlar"); success=true; } }
+		else if (num==4 && pawn->m_ArmorValue()<400) { pawn->m_ArmorValue=std::min(400,pawn->m_ArmorValue()+100); success=true; }
 	}
 	else
 	{
