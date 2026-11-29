@@ -124,6 +124,28 @@ CConVar<bool> g_cvarZMNoDamagePunch("zmms_no_bullet_aimpunch", FCVAR_NONE, "Supp
 CConVar<bool> g_cvarZMFreeRoundGuns("zmms_free_round_guns", FCVAR_NONE, "Human rifle and pistol selection costs no money", true);
 CConVar<int> g_cvarZMReserveAmmo("zmms_reserve_ammo", FCVAR_NONE, "Minimum firearm reserve ammunition granted on equip (0 disables)", 1111, true, 0, true, 9999);
 CConVar<bool> g_cvarZMRoundWinSounds("zmms_round_win_sounds", FCVAR_NONE, "Play the bundled distinct zombie/human victory sound events", true);
+CConVar<bool> g_cvarZMUserAudio("zmms_user_audio", FCVAR_NONE, "Play countdown and music from the mounted NIGHTFALL Workshop", true);
+CConVar<bool> g_cvarZMUserFightMusic("zmms_user_fight_music", FCVAR_NONE, "Play quiet round fighting music after infection", true);
+// Safe server-side emitter: every client hears a UI cue from their own pawn,
+// not a distant origin or a missing observer entity.
+static void ZM_UserAudioAll(const char* event)
+{
+    if(!g_cvarZMUserAudio.Get() || !g_cvarZMNightfallWorkshop.Get() || !GetGlobals())return;
+    for(int i=0;i<GetGlobals()->maxClients;i++)
+    {
+        auto* player=CCSPlayerController::FromSlot(i);
+        if(!player || !player->IsConnected() || player->IsBot())continue;
+        auto* pawn=player->GetPlayerPawn();
+        if(pawn) pawn->EmitSound(event);
+    }
+}
+static void ZM_UserAudioOne(CCSPlayerController* player,const char* event)
+{
+    if(!player || !player->IsConnected() || !g_cvarZMUserAudio.Get() || !g_cvarZMNightfallWorkshop.Get())return;
+    auto* pawn=player->GetPlayerPawn();
+    if(pawn) pawn->EmitSound(event);
+}
+
 // HUD state belongs to the server, not client Panorama. Round timers own the countdown.
 static int g_NightfallInfectionRemaining = 0;
 static int g_NightfallWinnerTeam = CS_TEAM_NONE;
@@ -297,6 +319,7 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
 {
 	ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
+    ZM_UserAudioAll("zmms.audio.round.start");
     // Persistent round count for active humans/zombies; spectators do not count.
     if(GetGlobals() && g_pUserPreferencesSystem)
     {
@@ -821,6 +844,14 @@ void ZM_InitialInfection()
 	if (!ZM_NightfallReady())
 		SendHudMessageAll(1, EHudPriority::InfectionCountdown, "<span color='#FF8A50'>INFECTION STARTED</span>");
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
+    // Play eight-second segments of the supplied 3-minute fight track.
+    // Round-scoped timers stop re-triggering on round end or map change.
+    if(g_cvarZMUserFightMusic.Get() && g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
+        CTimer::Create(0.4f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
+            if(g_ZMRoundState!=EZMRoundState::POST_INFECTION)return -1.f;
+            ZM_UserAudioAll("zmms.audio.round.fight");
+            return 8.4f;
+        });
 	ZMMS_StartStatusHud();
 }
 
@@ -838,6 +869,14 @@ void ZM_StartInitialCountdown()
 		int g_iInfectionCountDown = g_cvarZMInfectSpawnTimeMin.Get() + (iRand % (g_cvarZMInfectSpawnTimeMax.Get() - g_cvarZMInfectSpawnTimeMin.Get() + 1));
 		g_iInfectionCountDown -= *iSecondsElapsed;
 		g_NightfallInfectionRemaining = std::max(0, g_iInfectionCountDown);
+        // Ten separate voice clips from countdown.zip; play exactly once
+        // as each native countdown tick lands. 8-bit originals are normalized
+        // into PCM16/44.1 kHz in the Workshop source package.
+        if(g_iInfectionCountDown>=1 && g_iInfectionCountDown<=10)
+        {
+            const std::string sound="zmms.audio.countdown."+std::to_string(g_iInfectionCountDown);
+            ZM_UserAudioAll(sound.c_str());
+        }
 
 		if (g_iInfectionCountDown <= 0)
 		{
@@ -1315,7 +1354,10 @@ void ZM_FinishRound(int iTeamNum)
 	// local to each listener instead of relying on one distant emitter.
 	if (g_cvarZMRoundWinSounds.Get() && GetGlobals() && (iTeamNum == CS_TEAM_T || iTeamNum == CS_TEAM_CT))
 	{
-		const char* event = iTeamNum == CS_TEAM_T ? "zr.amb.scream" : "zr.amb.zombie_die";
+		const bool workshopAudio=g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get();
+        const char* event=workshopAudio?
+            (iTeamNum==CS_TEAM_T?"zmms.audio.win.zombies":"zmms.audio.win.humans"):
+            (iTeamNum==CS_TEAM_T?"zr.amb.scream":"zr.amb.zombie_die");
 		for (int slot = 0; slot < GetGlobals()->maxClients; slot++)
 		{
 			auto* player = CCSPlayerController::FromSlot(slot);
@@ -1943,6 +1985,7 @@ static bool ZM_CanPay(CCSPlayerController* p, int price)
 	if (money < price)
 	{
 		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Not enough money ($%d needed, $%d available).", price, money);
+        ZM_UserAudioOne(p,"zmms.audio.ui.no");
 		return false;
 	}
 	return true;
@@ -2098,7 +2141,7 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 			if (ze && cls && ze->GetMaxSpeed()<cls->flSpeed*1.149f) { ze->SetMaxSpeed(cls->flSpeed*1.15f); success=true; }
 		}
 	}
-	if (!success) { ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Item unavailable or at its limit. No money charged."); return; }
+	if (!success) { ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Item unavailable or at its limit. No money charged."); ZM_UserAudioOne(p,"zmms.audio.ui.no"); return; }
 	p->m_pInGameMoneyServices->m_iAccount = p->m_pInGameMoneyServices->m_iAccount-cost;
 	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Purchased for $%d. Balance: $%d.",cost,static_cast<int>(p->m_pInGameMoneyServices->m_iAccount));
 }
