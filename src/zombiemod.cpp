@@ -141,6 +141,7 @@ void ZM_OnLevelInit()
 		g_pEngineServer2->ServerCommand("bot_quota_mode fill");
 		g_pEngineServer2->ServerCommand("mp_autoteambalance 0");
 		g_pEngineServer2->ServerCommand("mp_warmup_end");
+		g_cvarEnableCommands.Set(true); // Must run after the config is applied.
 
 		return -1.0f;
 	});
