@@ -90,7 +90,7 @@ CConVar<int> g_cvarZMGroanChance("zm_sounds_groan_chance", FCVAR_NONE, "How like
 CConVar<bool> g_cvarZMNapalmGrenades("zm_napalm_enable", FCVAR_NONE, "Whether to use napalm grenades", true);
 CConVar<float> g_cvarZMNapalmDuration("zm_napalm_burn_duration", FCVAR_NONE, "How long in seconds should zombies burn from napalm grenades", 5.0f, true, 0.0f, false, 0.0f);
 CConVar<float> g_cvarZMNapalmFullDamage("zm_napalm_full_damage", FCVAR_NONE, "The amount of damage needed to apply full burn duration for napalm grenades (max grenade damage is 99)", 50.0f, true, 0.0f, true, 99.0f);
-CConVar<float> g_cvarZMDamageCashScale("zm_damage_cash_scale", FCVAR_NONE, "Multiplier on cash given when damaging zombies (0.0 = disabled)", 0.20f, true, 0.0f, false, 100.0f);
+CConVar<float> g_cvarZMDamageCashScale("zm_damage_cash_scale", FCVAR_NONE, "Multiplier on cash given when damaging zombies (0.0 = disabled)", 0.0f, true, 0.0f, false, 100.0f);
 CConVar<int> g_cvarZMDefaultWinnerTeam("zm_default_winner_team", FCVAR_NONE, "Which team wins when time ran out [1 = Draw, 2 = Zombies, 3 = Humans]", CS_TEAM_SPECTATOR, true, 1, true, 3);
 CConVar<bool> g_cvarZMZteleHuman("zm_ztele_allow_humans", FCVAR_NONE, "Whether to allow humans to use zmtele", false);
 CConVar<bool> g_cvarZMZteleZombie("zm_ztele_allow_zombies", FCVAR_NONE, "Whether to allow zombies to use zmtele", false);
@@ -105,7 +105,7 @@ CConVar<bool> g_cvarZMInfiniteAmmo("zm_infinite_ammo", FCVAR_NONE, "Whether or n
 CConVar<int> g_cvarZMInfiniteAmmoTotal("zm_infinite_ammo_total", FCVAR_NONE, "The total amount of actual bullets to count as 'infinite'.", 9999, true, 999, true, 99999);
 CConVar<bool> g_cvarZMUserPresToFile("zm_user_prefs_to_file", FCVAR_NONE, "Whether to save user prefs to a file if cs2f_user_prefs_api is not set [Folder on server needs to be read/writeable by the game and is game/csgo/addons/cs2fixes/data]", true);
 
-CConVar<int> g_cvarZMInfectReward("zm_infect_reward", FCVAR_NONE, "Money reward when a zombie infects a human.", 600, true, 0, true, 16000);
+CConVar<int> g_cvarZMInfectReward("zm_infect_reward", FCVAR_NONE, "Money reward when a zombie infects a human.", 180, true, 0, true, 65535);
 CConVar<bool> g_cvarZMRunWithBots("zm_run_with_bots", FCVAR_NONE, "When true, the server will end rounds as normal when only bots exist in the server.", false);
 
 CConVar<bool> g_cvarZMFreezeGrenades("zm_freeze_grenades", FCVAR_NONE, "When enabled, decoy grenades freeze people in the freeze radius.", false);
@@ -523,7 +523,7 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController && pAttackerController->m_pInGameMoneyServices)
 	{
 		const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
-		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
+		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,65535);
 		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
 		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
 		if (newMoney>oldMoney) ClientPrint(pAttackerController, HUD_PRINTTALK, ZM_PREFIX "Infecting humans earns $%d.", newMoney-oldMoney);
@@ -615,6 +615,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 	ZM_InfectShake(pVictimController);
 
 	ZEPlayer* pZEPlayer = pVictimController->GetZEPlayer();
+	if (!pZEPlayer) return; // Disconnect/signon race guard.
 
 	pZEPlayer->SetInfectState(true);
 
@@ -950,13 +951,7 @@ void ZM_SpawnPlayer(CCSPlayerController* pController)
     // Original ZombieMod autojoin: humans play CT until mother zombies spawn.
     pController->ChangeTeam(g_ZMRoundState == EZMRoundState::POST_INFECTION ? CS_TEAM_T : CS_TEAM_CT);
 
-    // End the empty initial round, but do NOT exit before scheduling a spawn.
-    // On the older code this early return could leave the first player in limbo.
-    if (!ZM_IsTeamAlive(CS_TEAM_CT) && !ZM_IsTeamAlive(CS_TEAM_T) && g_ZMRoundState != EZMRoundState::ROUND_END && g_pGameRules)
-    {
-        g_pGameRules->TerminateRound(1.0f, CSRoundEndReason::GameStart);
-        g_ZMRoundState = EZMRoundState::ROUND_END;
-    }
+    // No forced match termination during player join; it caused 2-0 intermissions.
 
     CHandle<CCSPlayerController> handle = pController->GetHandle();
     // Survive a forced first-round restart, but never survive a map transition.
@@ -1056,6 +1051,8 @@ void ZM_OnPlayerTakeDamage(CCSPlayerPawn* pVictimPawn, const CTakeDamageInfo* pI
 		// Use independent V4 damage economy default when the legacy CS2Fixes cfg sets 0.
 		const auto pKillerController = pKillerPawn->GetOriginalController();
 		ZMMS_RewardHumanDamage(pKillerController,damage,flCashScale);
+		ZMNF_Hit(pVictimController,pKillerController,
+			std::max(0, static_cast<int>(std::round(damage))));
 
 		if (pVictimController->GetZEPlayer())
 		{
