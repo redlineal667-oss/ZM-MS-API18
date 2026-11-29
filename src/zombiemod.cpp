@@ -44,6 +44,7 @@
 #include "zmms_v4.h"
 #include <fstream>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 #include "sphereentity.h"
@@ -581,7 +582,8 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 			SendHudMessage(pZEPlayer, 3, EHudPriority::InfectionNotice, "<span color='#FF6B6B'>YOU ARE INFECTED</span>");
 
 		ZEPlayerHandle hPlayer = pZEPlayer->GetHandle();
-		CTimer::Create(rand() % (int)g_cvarZMMoanInterval.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [hPlayer]() { return ZM_MoanTimer(hPlayer); });
+		if (g_cvarZMMoanInterval.Get() > 1.f)
+			CTimer::Create(rand() % (int)g_cvarZMMoanInterval.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [hPlayer]() { return ZM_MoanTimer(hPlayer); });
 	}
 }
 
@@ -619,6 +621,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 
 	ZEPlayer* pZEPlayer = pVictimController->GetZEPlayer();
 
+	if (!pZEPlayer) return;
 	pZEPlayer->SetInfectState(true);
 	SendHudMessage(pZEPlayer, 3, EHudPriority::InfectionNotice, "<span color='#FF6B6B'>YOU ARE INFECTED</span>");
 
@@ -671,8 +674,10 @@ void ZM_InitialInfection()
 		iMZToInfect = 0;
 
 	// get spawn points
-	std::vector<SpawnPoint*> spawns = ZM_GetSpawns();
-	if (g_cvarZMInfectSpawnType.Get() == (int)EZRSpawnType::RESPAWN && !spawns.size())
+	std::vector<SpawnPoint*> spawns;
+	if (g_cvarZMInfectSpawnType.Get() == (int)EZMSpawnType::ZM_RESPAWN)
+		spawns = ZM_GetSpawns();
+	if (g_cvarZMInfectSpawnType.Get() == (int)EZMSpawnType::ZM_RESPAWN && !spawns.size())
 	{
 		ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "There are no spawns!");
 		return;
@@ -1607,7 +1612,7 @@ static float ZM_NightfallPoll()
         {
             ZM_Select(p,g_NightfallPage[slot]*4+g_NightfallCursor[slot]+1);
         }
-        ZM_NightfallRefresh(p);
+        if(pressed) ZM_NightfallRefresh(p);
     }
     return 0.09f;
 }
