@@ -1751,6 +1751,23 @@ static void ZM_NightfallStartRound()
         Message("[ZM.MS] NIGHTFALL Panorama layout unavailable; retaining native chat menus.\\n");
         return;
     }
+    // Every new round clears per-player UI state as well as server cursor
+    // state. Otherwise a menu or winner banner opened in the prior round can
+    // remain visible after the round-scoped CTimer is cancelled.
+    auto* ui=g_hNightfallLayout.Get();
+    if (GetGlobals())
+    {
+        for (int slot=0;slot<GetGlobals()->maxClients;slot++)
+        {
+            auto* player=CCSPlayerController::FromSlot(slot);
+            if (!player || !player->IsConnected() || player->IsBot()) continue;
+            ui->SetHasClass("MenuRoot","opened",false,player);
+            ui->SetHasClass("NightfallScreen","menu-open",false,player);
+            ui->SetHasClass("WinnerRoot","visible",false,player);
+            ui->SetHasClass("InfectedRoot","visible",false,player);
+            ui->SetHasClass("HitBanner","visible",false,player);
+        }
+    }
     CTimer::Create(0.09f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){return ZM_NightfallPoll();});
 }
 
