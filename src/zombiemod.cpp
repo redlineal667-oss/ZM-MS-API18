@@ -1429,12 +1429,18 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 		{
 			pPlayer->SetFrozen(true);
 
-			CTimer::Create(g_cvarZMFreezeTime.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [pPlayer, pController]() {
-				if (pPlayer && pController)
-				{
-					pPlayer->SetFrozen(false);
-					ZM_FreezePlayer(pPlayer, pController, false);
-				}
+			// Resolve controller and pawn handles on expiration. Capturing raw
+			// player pointers caused use-after-free when someone disconnected.
+			CHandle<CCSPlayerController> controller = pController->GetHandle();
+			CHandle<CCSPlayerPawn> frozenBody = pController->GetPlayerPawn()->GetHandle();
+			CTimer::Create(g_cvarZMFreezeTime.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [controller, frozenBody]() {
+				CCSPlayerController* owner = controller.Get();
+				if (!owner || !owner->IsConnected()) return -1.0f;
+				ZEPlayer* ze = owner->GetZEPlayer();
+				if (!ze) return -1.0f;
+				ze->SetFrozen(false);
+				if (owner->GetPlayerPawn() == frozenBody.Get() && owner->GetPlayerPawn()->IsAlive())
+					ZM_FreezePlayer(ze, owner, false);
 				return -1.0f;
 			});
 		}
@@ -1518,7 +1524,7 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 		case EZMMenu::HumanItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN ITEM SHOP | $%d", money);
 			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $90  |  \x04!2\x01 Molotov $140");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $125  |  \x04!4\x01 Armor +100 AP $160");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $125  |  \x04!4\x01 Armor +100 AP $160  |  \x04!5\x01 Frost Grenade $115");
 			break;
 		case EZMMenu::ZombieItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE ITEM SHOP | $%d", money);
@@ -1579,16 +1585,16 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 	if (!ZM_Allowed(p,zombie)) return;
 	int cost = 0;
 	if (zombie) { const int costs[]={160,320,200}; if (num<1 || num>3) return; cost=costs[num-1]; }
-	else { const int costs[]={90,140,125,160}; if (num<1 || num>4) return; cost=costs[num-1]; }
+	else { const int costs[]={90,140,125,160,115}; if (num<1 || num>5) return; cost=costs[num-1]; }
 	if (!ZM_CanPay(p,cost)) return;
 	CCSPlayerPawn* pawn=p->GetPlayerPawn();
 	bool success=false;
 	if (!zombie)
 	{
-		if (num==1 || num==2)
+		if (num==1 || num==2 || num==5)
 		{
 			CCSPlayer_ItemServices* items=pawn->m_pItemServices();
-			if (items) success=items->GiveNamedItem(num==1 ? "weapon_hegrenade" : "weapon_molotov")!=nullptr;
+			if (items) success=items->GiveNamedItem(num==1 ? "weapon_hegrenade" : num==2 ? "weapon_molotov" : "weapon_decoy")!=nullptr;
 		}
 		else if (num==3 && pawn->m_iHealth()<200) { pawn->m_iHealth=std::min(200,pawn->m_iHealth()+50); success=true; }
 		else if (num==4 && pawn->m_ArmorValue()<400) { pawn->m_ArmorValue=std::min(400,pawn->m_ArmorValue()+100); success=true; }
