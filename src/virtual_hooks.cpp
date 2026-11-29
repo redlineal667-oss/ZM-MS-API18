@@ -279,12 +279,13 @@ KHook::Return<void> Hook_ClientDisconnect_Post(IServerGameClients* pThis, CPlaye
 
 KHook::Return<void> Hook_ClientPutInServer_Post(IServerGameClients* pThis, CPlayerSlot slot, const char* pszName, ClientPutInServerType_t type, uint64 xuid)
 {
-	Message("Hook_ClientPutInServer(%d, \"%s\", %d, %d, %lli)\n", slot, pszName, type, xuid);
+	Message("Hook_ClientPutInServer(%d, \"%s\", %d, %llu)\n", slot.Get(), pszName, static_cast<int>(type), static_cast<unsigned long long>(xuid));
 
 	if (!g_playerManager->GetPlayer(slot))
 		return {KHook::Action::Ignore};
 
 	g_playerManager->OnClientPutInServer(slot);
+	Message("[ZM.MS] ClientPutInServer: player manager finished (slot %d)\n", slot.Get());
 
 	if (g_cvarEnableZR.Get())
 	{
@@ -292,7 +293,9 @@ KHook::Return<void> Hook_ClientPutInServer_Post(IServerGameClients* pThis, CPlay
 	}
 	if (g_cvarZMEnable.Get())
 	{
+		Message("[ZM.MS] ClientPutInServer: scheduling ZombieMod join (slot %d)\n", slot.Get());
 		ZM_Hook_ClientPutInServer(slot, pszName, static_cast<int>(type), xuid);
+		Message("[ZM.MS] ClientPutInServer: ZombieMod join scheduled (slot %d)\n", slot.Get());
 	}
 
 	return {KHook::Action::Ignore};
