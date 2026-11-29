@@ -131,7 +131,8 @@ std::vector<std::string> Entries(CCSPlayerController* p, int page) {
         case 1: return {"GUNS MENU", "PISTOLS", "HUMAN ITEMS", "ZOMBIE CLASS"};
         case 2: return {"ZOMBIE ITEMS", "ZOMBIE CLASSES", "CLASS ABILITY"};
         case 5: return {"HE GRENADE  |  $90", "FIRE GRENADE  |  $140",
-                        "MEDKIT  +50 HP  |  $125", "ARMOR  +100 AP  |  $160"};
+                        "MEDKIT  +50 HP  |  $125", "ARMOR  +100 AP  |  $160",
+                        "FROST GRENADE  |  $115"};
         case 6: return {"+2500 HP  |  $160", "+5000 HP  |  $320",
                         "RAGE  +15% SPEED  |  $200"};
         case 3: case 4: {
