@@ -61,6 +61,7 @@ public:
 
 	SCHEMA_FIELD(float, m_flVelocityModifier)
 	SCHEMA_FIELD(CCSPlayer_ActionTrackingServices*, m_pActionTrackingServices)
+    SCHEMA_FIELD(CCSPlayer_AimPunchServices*, m_pAimPunchServices)
 	SCHEMA_FIELD(QAngle, m_angEyeAngles)
 	SCHEMA_FIELD(bool, m_bLeftHanded)
 
