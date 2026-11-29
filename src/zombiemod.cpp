@@ -792,6 +792,29 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 	CCSPlayerController* pAttackerController = CCSPlayerController::FromPawn(pAttackerPawn);
 	CCSPlayerController* pVictimController = CCSPlayerController::FromPawn(pVictimPawn);
 
+	// Classic ZP armor protection: each zombie knife strike first consumes 100
+	// armor points (VIP armor and shop armor use the same native AP).
+	// Only after AP reaches zero can a subsequent knife strike infect.
+	if (pAttackerController && pVictimController &&
+		g_ZMRoundState == EZMRoundState::POST_INFECTION &&
+		pAttackerPawn->m_iTeamNum() == CS_TEAM_T &&
+		pVictimPawn->m_iTeamNum() == CS_TEAM_CT)
+	{
+		CEntityInstance* weapon = pInfo->m_hAbility.Get();
+		const char* classname = weapon ? weapon->GetClassname() : "";
+		if (!V_strncmp(classname, "weapon_knife", 12))
+		{
+			int armor = static_cast<int>(pVictimPawn->m_ArmorValue());
+			if (armor > 0)
+			{
+				pVictimPawn->m_ArmorValue = std::max(0, armor - 100);
+				return true; // Prevent ordinary HP damage and block infection.
+			}
+			ZM_Infect(pAttackerController, pVictimController, false);
+			return true;
+		}
+	}
+
 	if (bNotAlive)
 	{
 		const char* pszAbilityClass = pInfo->m_hAbility.Get() ? pInfo->m_hAbility.Get()->GetClassname() : "";
