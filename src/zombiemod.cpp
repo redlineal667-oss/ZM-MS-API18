@@ -1796,7 +1796,7 @@ static void ZM_NightfallPushHud()
             ui->SetDialogVariableString("CompactCountdownText","countdown",msg,player);
         }
         // V4.7's large, duplicate winner panel is obsolete.
-        ui->SetHasClass("WinnerRoot","visible",false,player);
+        // Default CS2 round winner banner only.
     }
 }
 
@@ -1895,7 +1895,7 @@ static void ZM_NightfallStartRound()
             if (!player || !player->IsConnected() || player->IsBot()) continue;
             ui->SetHasClass("MenuRoot","opened",false,player);
             ui->SetHasClass("NightfallScreen","menu-open",false,player);
-            ui->SetHasClass("WinnerRoot","visible",false,player);
+            // Default CS2 round winner banner only.
             ui->SetHasClass("InfectedRoot","visible",false,player);
             ui->SetHasClass("HitBanner","visible",false,player);
             ui->SetHasClass("MenuHintRoot","visible",true,player);
