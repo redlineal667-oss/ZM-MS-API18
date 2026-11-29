@@ -1552,7 +1552,7 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 			if (items) success=items->GiveNamedItem(num==1 ? "weapon_hegrenade" : "weapon_molotov")!=nullptr;
 		}
 		else if (num==3 && pawn->m_iHealth()<200) { pawn->m_iHealth=std::min(200,pawn->m_iHealth()+50); success=true; }
-		else if (num==4 && pawn->m_ArmorValue()<100) { pawn->m_ArmorValue=100; success=true; }
+		else if (num==4) { CCSPlayer_ItemServices* items=pawn->m_pItemServices(); if (items) { items->GiveNamedItem("item_kevlar"); success=true; } }
 	}
 	else
 	{
