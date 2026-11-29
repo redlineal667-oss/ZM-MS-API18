@@ -367,7 +367,9 @@ KHook::Return<void> Hook_ClientCommand(IServerGameClients* pThis, CPlayerSlot sl
 	if (g_cvarZMEnable.Get() && slot != -1 &&
 		(!V_stricmp(args.Arg(0), "teammenu") || !V_stricmp(args.Arg(0), "chooseteam")))
 	{
-		if (ZMNF_ToggleMenu(CCSPlayerController::FromSlot(slot)))
+		CCSPlayerController* user = CCSPlayerController::FromSlot(slot);
+		if (user && (user->m_iTeamNum() == CS_TEAM_CT || user->m_iTeamNum() == CS_TEAM_T) &&
+			ZMNF_ToggleMenu(user))
 			return {KHook::Action::Supersede};
 	}
 
