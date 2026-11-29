@@ -93,6 +93,8 @@ class CBasePlayerWeapon : public CEconEntity
 {
 public:
 	DECLARE_SCHEMA_CLASS(CBasePlayerWeapon)
+    // Current magazine size: used only for a player's paid unlimited-clip perk.
+    SCHEMA_FIELD(int32_t, m_iClip1)
 	SCHEMA_FIELD(int, m_nNextPrimaryAttackTick)
 	SCHEMA_FIELD(int, m_nNextSecondaryAttackTick)
 
@@ -140,5 +142,9 @@ public:
 class CCSWeaponBase : public CBasePlayerWeapon
 {
 public:
-	DECLARE_SCHEMA_CLASS(CCSWeaponBase)
+    DECLARE_SCHEMA_CLASS(CCSWeaponBase)
+    // Native CS2 server schema. Reset only for a buyer of No Recoil.
+    SCHEMA_FIELD(float, m_fAccuracyPenalty)
+    SCHEMA_FIELD(int32_t, m_iRecoilIndex)
+    SCHEMA_FIELD(float, m_flRecoilIndex)
 };
