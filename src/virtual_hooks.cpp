@@ -362,6 +362,21 @@ KHook::Return<void> Hook_ClientCommand(IServerGameClients* pThis, CPlayerSlot sl
 			return {KHook::Action::Supersede};
 	}
 
+	// Suppress voice/chat radio commands but keep player_ping completely untouched.
+    if(g_cvarZMEnable.Get() && g_cvarZMBlockRadios.Get() && slot != -1)
+    {
+        const char* radioCmd=args.Arg(0);
+        static const char* blocked[]={
+            "radio","radio1","radio2","radio3","playerradio","coverme","takepoint",
+            "holdpos","regroup","followme","takingfire","go","fallback","sticktog",
+            "getinpos","stormfront","reportin","roger","negative","enemydown",
+            "enemyspot","needbackup","sectorclear","inposition","reportingin",
+            "getout","affirmative","cheer"
+        };
+        for(const char* entry:blocked)
+            if(!V_stricmp(radioCmd,entry)) return {KHook::Action::Supersede};
+    }
+
 	if (g_cvarZMEnable.Get() && slot != -1 && !V_strnicmp(args.Arg(0), "jointeam", 8))
     {
         ZM_Hook_ClientCommand_JoinTeam(slot, args);
