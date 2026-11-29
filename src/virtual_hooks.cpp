@@ -1032,17 +1032,22 @@ KHook::Return<void> Hook_DropWeapon_Post(CCSPlayer_WeaponServices* pThis, CBaseP
 {
     if(g_cvarEnableEntWatch.Get())
         EW_DropWeapon(pThis,pWeapon);
-    if(g_cvarZMEnable.Get() && g_cvarZMNoGroundGuns.Get() && pWeapon)
+    if(g_cvarZMEnable.Get() && g_cvarZMNoGroundGuns.Get() && pWeapon && pWeapon->GetWeaponVData())
     {
-        // Do not delete a weapon while CS2 is still in the DropWeapon call.
-        // Handle lookup verifies that it was not destroyed or repicked first.
-        const CHandle<CBaseEntity> handle=pWeapon->GetHandle();
-        CTimer::Create(0.06f,TIMERFLAG_MAP,[handle](){
-            auto* entity=handle.Get();
-            if(entity)
-                entity->AcceptInput("Kill");
-            return -1.f;
-        });
+        const int gear=pWeapon->GetWeaponVData()->m_GearSlot();
+        // Remove only firearm drops, not knives or active grenades.
+        if(gear==GEAR_SLOT_RIFLE || gear==GEAR_SLOT_PISTOL)
+        {
+            // Do not delete inside CS2's engine DropWeapon callback.
+            // Check ownership to avoid deleting a gun someone immediately picked up.
+            const CHandle<CBaseEntity> handle=pWeapon->GetHandle();
+            CTimer::Create(0.06f,TIMERFLAG_MAP,[handle](){
+                auto* entity=handle.Get();
+                if(entity && !entity->m_hOwnerEntity().Get())
+                    entity->AcceptInput("Kill");
+                return -1.f;
+            });
+        }
     }
     return {KHook::Action::Ignore};
 }
