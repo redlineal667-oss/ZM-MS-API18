@@ -312,6 +312,7 @@ public:
 // changing gun recoil or dealing with raw engine memory offsets.
 class CCSPlayer_AimPunchServices : public CPlayerPawnComponent
 {
+    virtual ~CCSPlayer_AimPunchServices() = 0;
 public:
     DECLARE_SCHEMA_CLASS(CCSPlayer_AimPunchServices)
 
