@@ -9,7 +9,7 @@
 #include "entity/customhudlayout.h"
 #include "entity/services.h"
 #include "utils/weapon.h"
-#include "in_buttons.h"
+#include "entities.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,6 +17,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+// The class manager is owned by ZombieMod and persists between map changes.
+extern CZRPlayerClassManager* g_pZRPlayerClassManager;
 
 CConVar<bool> g_cvarZMNightfallEnabled(
     "zmms_nightfall_enabled", FCVAR_NONE,
