@@ -56,10 +56,10 @@
 		}
 	},
 	"Zombie": {
-		"ZombieClass1": {
+		"Rotwalker": {
 			"enabled": true,
 			"team_default": true,
-			"health": 10000,
+			"health": 7000,
 			"models": [
 				{
 					"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
@@ -77,43 +77,53 @@
 			"health_regen_count": 250,
 			"health_regen_interval": 5.0
 		},
-        "Runner": {
-            "enabled": true, "team_default": false, "base": "ZombieClass1",
-            "health": 6500, "speed": 1.20, "knockback": 1.35,
+        "NightStalker": {
+            "enabled": true, "team_default": false, "base": "Rotwalker",
+            "health": 5400, "speed": 1.20, "knockback": 1.35,
             "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
                         "color": "245 160 75", "skins": [0]}]
         },
-        "Tank": {
-            "enabled": true, "team_default": false, "base": "ZombieClass1",
-            "health": 16000, "speed": 0.82, "knockback": 0.60,
+        "Bulwark": {
+            "enabled": true, "team_default": false, "base": "Rotwalker",
+            "health": 9000, "speed": 0.82, "knockback": 0.60,
             "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
                         "color": "95 165 122", "skins": [0]}]
         },
-        "Leaper": {
-            "enabled": true, "team_default": false, "base": "ZombieClass1",
-            "health": 8000, "speed": 1.06, "gravity": 0.72,
+        "Wraith": {
+            "enabled": true, "team_default": false, "base": "Rotwalker",
+            "health": 6000, "speed": 1.06, "gravity": 0.72,
             "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
                         "color": "125 125 230", "skins": [0]}]
         },
 		// special class that the first batch of zombie will be assigned to
-        "Regenerator": {
-            "enabled": true, "team_default": false, "base": "ZombieClass1",
-            "health": 10500, "speed": 0.98, "knockback": 1.05,
+        "Plaguebearer": {
+            "enabled": true, "team_default": false, "base": "Rotwalker",
+            "health": 7200, "speed": 0.98, "knockback": 1.05,
             "health_regen_count": 450, "health_regen_interval": 4.0,
             "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
                         "color": "95 200 135", "skins": [0]}]
         },
-        "Brute": {
-            "enabled": true, "team_default": false, "base": "ZombieClass1",
-            "health": 18500, "speed": 0.86, "knockback": 0.55,
+        "Berserker": {
+            "enabled": true, "team_default": false, "base": "Rotwalker",
+            "health": 8400, "speed": 0.86, "knockback": 0.55,
             "health_regen_count": 150, "health_regen_interval": 8.0,
             "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
                         "color": "175 95 95", "skins": [0]}]
         },
+        // Uses native CS2Fixes custom1 ('o') flag. Set native admin flags
+        // for VIP SteamIDs; managed CounterStrikeSharp VIP is a separate store.
+        "NightfallVIP": {
+            "enabled": true, "team_default": false, "base": "Rotwalker",
+            "health": 9500, "speed": 1.13, "knockback": 0.72,
+            "health_regen_count": 450, "health_regen_interval": 4.0,
+            "admin_flag": "o",
+            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
+                        "color": "145 215 165", "skins": [0]}]
+        },
 		"MotherZombie": {
 			"enabled": true,
 			"team_default": false,
-			"health": 40000,
+			"health": 10000,
 			"models": [
 				{
 					"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
