@@ -1,6 +1,13 @@
 name: Build ZombieMod API18 (Linux)
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "AMBuilder"
+      - "AMBuildScript"
+      - "configs/**"
+      - ".github/workflows/zm-build.yml"
   push:
     paths:
       - "src/**"
