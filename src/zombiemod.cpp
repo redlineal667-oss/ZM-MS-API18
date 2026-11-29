@@ -40,6 +40,7 @@
 #include "utils/entity.h"
 #include "vendor/nlohmann/json.hpp"
 #include "zombiemod.h"
+#include "zmms_v4.h"
 #include <fstream>
 #include <algorithm>
 #include <cstdlib>
@@ -88,7 +89,7 @@ CConVar<int> g_cvarZMGroanChance("zm_sounds_groan_chance", FCVAR_NONE, "How like
 CConVar<bool> g_cvarZMNapalmGrenades("zm_napalm_enable", FCVAR_NONE, "Whether to use napalm grenades", true);
 CConVar<float> g_cvarZMNapalmDuration("zm_napalm_burn_duration", FCVAR_NONE, "How long in seconds should zombies burn from napalm grenades", 5.0f, true, 0.0f, false, 0.0f);
 CConVar<float> g_cvarZMNapalmFullDamage("zm_napalm_full_damage", FCVAR_NONE, "The amount of damage needed to apply full burn duration for napalm grenades (max grenade damage is 99)", 50.0f, true, 0.0f, true, 99.0f);
-CConVar<float> g_cvarZMDamageCashScale("zm_damage_cash_scale", FCVAR_NONE, "Multiplier on cash given when damaging zombies (0.0 = disabled)", 0.0f, true, 0.0f, false, 100.0f);
+CConVar<float> g_cvarZMDamageCashScale("zm_damage_cash_scale", FCVAR_NONE, "Multiplier on cash given when damaging zombies (0.0 = disabled)", 0.20f, true, 0.0f, false, 100.0f);
 CConVar<int> g_cvarZMDefaultWinnerTeam("zm_default_winner_team", FCVAR_NONE, "Which team wins when time ran out [1 = Draw, 2 = Zombies, 3 = Humans]", CS_TEAM_SPECTATOR, true, 1, true, 3);
 CConVar<bool> g_cvarZMZteleHuman("zm_ztele_allow_humans", FCVAR_NONE, "Whether to allow humans to use zmtele", false);
 CConVar<bool> g_cvarZMZteleZombie("zm_ztele_allow_zombies", FCVAR_NONE, "Whether to allow zombies to use zmtele", false);
@@ -201,6 +202,7 @@ void ZM_OnRoundPrestart(IGameEvent* pEvent)
 	}
 
 	g_ZMRoundState = EZMRoundState::ROUND_START;
+	ZMMS_ResetRound();
 	ZM_ToggleRespawn(true, true);
 
 	if (!GetGlobals())
@@ -518,9 +520,11 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 
 	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController && pAttackerController->m_pInGameMoneyServices)
 	{
-		const int money = pAttackerController->m_pInGameMoneyServices->m_iAccount;
-		pAttackerController->m_pInGameMoneyServices->m_iAccount = std::min(16000, money + g_cvarZMInfectReward.Get());
-		ClientPrint(pAttackerController, HUD_PRINTTALK, ZM_PREFIX "Infecting humans earns $%d.", g_cvarZMInfectReward.Get());
+		const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
+		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
+		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
+		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
+		if (newMoney>oldMoney) ClientPrint(pAttackerController, HUD_PRINTTALK, ZM_PREFIX "Infecting humans earns $%d.", newMoney-oldMoney);
 	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
 
@@ -614,6 +618,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 	CTimer::Create(rand() % (int)g_cvarZMMoanInterval.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [hPlayer]() { return ZM_MoanTimer(hPlayer); });
 
 	g_MotherZombies.push_back(hPlayer);
+	ZMMS_RewardMother(pVictimController);
 }
 
 // make players who've been picked as MZ recently less likely to be picked again
@@ -727,6 +732,7 @@ void ZM_InitialInfection()
 	SendHudMessageAll(4, EHudPriority::InfectionCountdown, "<span color='#FF4444'>Infection has started!</span>");
 	ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "First infection has started! Good luck, survivors!");
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
+	ZMMS_StartStatusHud();
 }
 
 void ZM_StartInitialCountdown()
@@ -965,6 +971,7 @@ void ZM_Hook_ClientPutInServer(CPlayerSlot slot, char const* pszName, int type, 
 	// Running ChangeTeam()/TerminateRound() inside ClientPutInServer can
 	// re-enter the signon and player-spawn code before the client is ready.
 	// Defer gameplay initialization until after this engine callback returns.
+	ZMMS_ResetClient(slot.Get());
 	CHandle<CCSPlayerController> hController = pController->GetHandle();
 	CTimer::Create(0.75f, TIMERFLAG_MAP, [hController]() {
 		CCSPlayerController* pJoiningController = hController.Get();
@@ -1038,8 +1045,7 @@ void ZM_OnPlayerTakeDamage(CCSPlayerPawn* pVictimPawn, const CTakeDamageInfo* pI
 		if (flCashScale > 0)
 		{
 			const auto pKillerController = pKillerPawn->GetOriginalController();
-			int money = pKillerController->m_pInGameMoneyServices->m_iAccount;
-			pKillerController->m_pInGameMoneyServices->m_iAccount = money + (damage * flCashScale);
+			ZMMS_RewardHumanDamage(pKillerController,damage,flCashScale);
 		}
 
 		if (pVictimController->GetZEPlayer())
@@ -1067,6 +1073,7 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 	if (!pVictimPawn)
 		return;
 
+	ZMMS_RewardKill(pEvent);
 	ZM_CheckTeamWinConditions(pVictimPawn->m_iTeamNum() == CS_TEAM_T ? CS_TEAM_CT : CS_TEAM_T);
 
 	if (pVictimPawn->m_iTeamNum() == CS_TEAM_T && g_ZMRoundState == EZMRoundState::POST_INFECTION)
@@ -1188,6 +1195,7 @@ void ZM_FinishRound(int iTeamNum)
 	if (g_ZMRoundState == EZMRoundState::ROUND_END)
 		return;
 	g_ZMRoundState = EZMRoundState::ROUND_END;
+	ZMMS_RewardRound(iTeamNum);
 	if (iTeamNum == CS_TEAM_T)
 		SendHudMessageAll(5, EHudPriority::InfectionCountdown, "<span color='#FF4444'>Zombies won!</span>");
 	else if (iTeamNum == CS_TEAM_CT)
@@ -1463,7 +1471,7 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 			break;
 		case EZMMenu::Zombie:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE MENU | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Zombie Item Shop  |  \x04!2\x01 Zombie Classes");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Zombie Item Shop  |  \x04!2\x01 Zombie Classes  |  \x04!3\x01 Ability");
 			break;
 		case EZMMenu::Guns:
 		case EZMMenu::Pistols: {
@@ -1612,6 +1620,7 @@ static void ZM_Select(CCSPlayerController* p,int num)
 			if (p->m_iTeamNum()!=CS_TEAM_T) break;
 			if (num==1) ZM_ShowMenu(p,EZMMenu::ZombieItems);
 			else if (num==2) ZM_ShowMenu(p,EZMMenu::ZombieClasses);
+			else if (num==3) ZMMS_UseAbility(p);
 			return;
 		case EZMMenu::Guns: ZM_BuyGun(p,true,num); return;
 		case EZMMenu::Pistols: ZM_BuyGun(p,false,num); return;

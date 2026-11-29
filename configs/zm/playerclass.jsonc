@@ -96,6 +96,20 @@
                         "color": "125 125 230", "skins": [0]}]
         },
 		// special class that the first batch of zombie will be assigned to
+        "Regenerator": {
+            "enabled": true, "team_default": false, "base": "ZombieClass1",
+            "health": 10500, "speed": 0.98, "knockback": 1.05,
+            "health_regen_count": 450, "health_regen_interval": 4.0,
+            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
+                        "color": "95 200 135", "skins": [0]}]
+        },
+        "Brute": {
+            "enabled": true, "team_default": false, "base": "ZombieClass1",
+            "health": 18500, "speed": 0.86, "knockback": 0.55,
+            "health_regen_count": 150, "health_regen_interval": 8.0,
+            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
+                        "color": "175 95 95", "skins": [0]}]
+        },
 		"MotherZombie": {
 			"enabled": true,
 			"team_default": false,
