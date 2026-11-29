@@ -377,7 +377,13 @@ KHook::Return<void> Hook_ClientCommand(IServerGameClients* pThis, CPlayerSlot sl
             if(!V_stricmp(radioCmd,entry)) return {KHook::Action::Supersede};
     }
 
-	if (g_cvarZMEnable.Get() && slot != -1 && !V_strnicmp(args.Arg(0), "jointeam", 8))
+	// Ground weapons are disallowed in Zombie Plague; block manual drops
+    // without touching ping or grenade quick-throw commands.
+    if(g_cvarZMEnable.Get() && g_cvarZMNoGroundGuns.Get() &&
+       slot != -1 && !V_stricmp(args.Arg(0),"drop"))
+        return {KHook::Action::Supersede};
+
+    if (g_cvarZMEnable.Get() && slot != -1 && !V_strnicmp(args.Arg(0), "jointeam", 8))
     {
         ZM_Hook_ClientCommand_JoinTeam(slot, args);
         return {KHook::Action::Supersede};
@@ -1024,10 +1030,26 @@ KHook::Return<void> Hook_CheckMovingGround(CCSPlayer_MovementServices* pThis, do
 
 KHook::Return<void> Hook_DropWeapon_Post(CCSPlayer_WeaponServices* pThis, CBasePlayerWeapon* pWeapon, Vector* pVecTarget, Vector* pVelocity)
 {
-	if (g_cvarEnableEntWatch.Get())
-		EW_DropWeapon(pThis, pWeapon);
-
-	return {KHook::Action::Ignore};
+    if(g_cvarEnableEntWatch.Get())
+        EW_DropWeapon(pThis,pWeapon);
+    if(g_cvarZMEnable.Get() && g_cvarZMNoGroundGuns.Get() && pWeapon && pWeapon->GetWeaponVData())
+    {
+        const int gear=pWeapon->GetWeaponVData()->m_GearSlot();
+        // Remove only firearm drops, not knives or active grenades.
+        if(gear==GEAR_SLOT_RIFLE || gear==GEAR_SLOT_PISTOL)
+        {
+            // Do not delete inside CS2's engine DropWeapon callback.
+            // Check ownership to avoid deleting a gun someone immediately picked up.
+            const CHandle<CBaseEntity> handle=pWeapon->GetHandle();
+            CTimer::Create(0.06f,TIMERFLAG_MAP,[handle](){
+                auto* entity=handle.Get();
+                if(entity && !entity->m_hOwnerEntity().Get())
+                    entity->AcceptInput("Kill");
+                return -1.f;
+            });
+        }
+    }
+    return {KHook::Action::Ignore};
 }
 
 KHook::Return<void> Hook_PlayerEquipUse(CGamePlayerEquip* pThis, InputData_t* pInput)

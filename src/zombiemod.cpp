@@ -121,9 +121,43 @@ CConVar<bool> g_cvarZMNightfallWorkshop("zmms_workshop_menu", FCVAR_NONE, "Enabl
 CConVar<bool> g_cvarZMBlockRadios("zmms_block_radio_commands", FCVAR_NONE, "Block player radio messages while preserving player pings", true);
 CConVar<bool> g_cvarZMMenuSounds("zmms_menu_sounds", FCVAR_NONE, "Play mounted NIGHTFALL Workshop menu click sounds", true);
 CConVar<bool> g_cvarZMNoDamagePunch("zmms_no_bullet_aimpunch", FCVAR_NONE, "Suppress bullet-hit aim punch, not gun recoil", true);
+CConVar<bool> g_cvarZMNoGroundGuns("zmms_no_ground_guns", FCVAR_NONE, "Automatically remove dropped guns from the ground", true);
+CConVar<bool> g_cvarZMWeaponPerks("zmms_weapon_perks", FCVAR_NONE, "Enable purchased per-player unlimited-clip and no-recoil perks", true);
 CConVar<bool> g_cvarZMFreeRoundGuns("zmms_free_round_guns", FCVAR_NONE, "Human rifle and pistol selection costs no money", true);
 CConVar<int> g_cvarZMReserveAmmo("zmms_reserve_ammo", FCVAR_NONE, "Minimum firearm reserve ammunition granted on equip (0 disables)", 1111, true, 0, true, 9999);
 CConVar<bool> g_cvarZMRoundWinSounds("zmms_round_win_sounds", FCVAR_NONE, "Play the bundled distinct zombie/human victory sound events", true);
+CConVar<bool> g_cvarZMUserAudio("zmms_user_audio", FCVAR_NONE, "Play countdown and music from the mounted NIGHTFALL Workshop", true);
+CConVar<bool> g_cvarZMUserFightMusic("zmms_user_fight_music", FCVAR_NONE, "Play quiet round fighting music after infection", true);
+// Safe server-side emitter: every client hears a UI cue from their own pawn,
+// not a distant origin or a missing observer entity.
+static void ZM_UserAudioAll(const char* event)
+{
+    if(!g_cvarZMUserAudio.Get() || !g_cvarZMNightfallWorkshop.Get() || !GetGlobals())return;
+    for(int i=0;i<GetGlobals()->maxClients;i++)
+    {
+        auto* player=CCSPlayerController::FromSlot(i);
+        if(!player || !player->IsConnected() || player->IsBot())continue;
+        auto* pawn=player->GetPlayerPawn();
+        if(pawn)
+        {
+            // One private sound per client, no doubling/echo from teammates.
+            CSingleRecipientFilter recipient(player->GetPlayerSlot());
+            pawn->EmitSoundFilter(recipient,event);
+        }
+    }
+}
+static void ZM_UserAudioOne(CCSPlayerController* player,const char* event)
+{
+    if(!player || !player->IsConnected() || !g_cvarZMUserAudio.Get() || !g_cvarZMNightfallWorkshop.Get())return;
+    auto* pawn=player->GetPlayerPawn();
+    if(pawn)
+    {
+        // One private sound per client, no doubling/echo from teammates.
+        CSingleRecipientFilter recipient(player->GetPlayerSlot());
+        pawn->EmitSoundFilter(recipient,event);
+    }
+}
+
 // HUD state belongs to the server, not client Panorama. Round timers own the countdown.
 static int g_NightfallInfectionRemaining = 0;
 static int g_NightfallWinnerTeam = CS_TEAM_NONE;
@@ -136,6 +170,14 @@ static void ZM_NightfallNotifyInfection(CCSPlayerController* p);
 static void ZM_NightfallPushHud();
 static void ZM_NightfallCloseAll();
 static void ZM_NightfallOnClientJoin(int slot);
+static float ZM_SpecialItemThink();
+static bool g_ZMUnlimitedClip[MAX_PLAYERS]{};
+static bool g_ZMNoRecoil[MAX_PLAYERS]{};
+static int g_ZMAdrenalineUsed[MAX_PLAYERS]{};
+static bool g_ZMAdrenalineActive[MAX_PLAYERS]{};
+static float g_ZMAdrenalineBaseSpeed[MAX_PLAYERS]{};
+static float g_ZMAdrenalineExpires[MAX_PLAYERS]{};
+static constexpr int kZMAdrenalineMaxUses=5;
 
 CConVar<int> g_cvarZMInfectSpawnMinCountReq("zm_infect_min_count_req", FCVAR_NONE, "Minimum amount of Players required to spawn Mother Zombies at round start", 2, true, 0, false, 0);
 
@@ -297,6 +339,7 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
 {
 	ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
+    ZM_UserAudioAll("zmms.audio.round.start");
     // Persistent round count for active humans/zombies; spectators do not count.
     if(GetGlobals() && g_pUserPreferencesSystem)
     {
@@ -821,6 +864,16 @@ void ZM_InitialInfection()
 	if (!ZM_NightfallReady())
 		SendHudMessageAll(1, EHudPriority::InfectionCountdown, "<span color='#FF8A50'>INFECTION STARTED</span>");
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
+    // Play eight-second segments of the supplied 3-minute fight track.
+    // Round-scoped timers stop re-triggering on round end or map change.
+    if(g_cvarZMUserFightMusic.Get() && g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
+    {
+        CTimer::Create(0.4f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
+            if(g_ZMRoundState!=EZMRoundState::POST_INFECTION)return -1.f;
+            ZM_UserAudioAll("zmms.audio.round.fight");
+            return 8.4f;
+        });
+    }
 	ZMMS_StartStatusHud();
 }
 
@@ -838,6 +891,14 @@ void ZM_StartInitialCountdown()
 		int g_iInfectionCountDown = g_cvarZMInfectSpawnTimeMin.Get() + (iRand % (g_cvarZMInfectSpawnTimeMax.Get() - g_cvarZMInfectSpawnTimeMin.Get() + 1));
 		g_iInfectionCountDown -= *iSecondsElapsed;
 		g_NightfallInfectionRemaining = std::max(0, g_iInfectionCountDown);
+        // Ten separate voice clips from countdown.zip; play exactly once
+        // as each native countdown tick lands. 8-bit originals are normalized
+        // into PCM16/44.1 kHz in the Workshop source package.
+        if(g_iInfectionCountDown>=1 && g_iInfectionCountDown<=10)
+        {
+            const std::string sound="zmms.audio.countdown."+std::to_string(g_iInfectionCountDown);
+            ZM_UserAudioAll(sound.c_str());
+        }
 
 		if (g_iInfectionCountDown <= 0)
 		{
@@ -1315,12 +1376,18 @@ void ZM_FinishRound(int iTeamNum)
 	// local to each listener instead of relying on one distant emitter.
 	if (g_cvarZMRoundWinSounds.Get() && GetGlobals() && (iTeamNum == CS_TEAM_T || iTeamNum == CS_TEAM_CT))
 	{
-		const char* event = iTeamNum == CS_TEAM_T ? "zr.amb.scream" : "zr.amb.zombie_die";
+		const bool workshopAudio=g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get();
+        const char* event=workshopAudio?
+            (iTeamNum==CS_TEAM_T?"zmms.audio.win.zombies":"zmms.audio.win.humans"):
+            (iTeamNum==CS_TEAM_T?"zr.amb.scream":"zr.amb.zombie_die");
 		for (int slot = 0; slot < GetGlobals()->maxClients; slot++)
 		{
 			auto* player = CCSPlayerController::FromSlot(slot);
 			if (player && player->IsConnected() && player->GetPlayerPawn() && !player->IsBot())
-				player->GetPlayerPawn()->EmitSound(event);
+            {
+                CSingleRecipientFilter recipient(player->GetPlayerSlot());
+                player->GetPlayerPawn()->EmitSoundFilter(recipient,event);
+            }
 		}
 	}
 	ZM_ToggleRespawn(true, false);
@@ -1554,6 +1621,12 @@ static void ZM_NightfallOnClientJoin(int slot)
     if(slot<0 || slot>=MAX_PLAYERS) return;
     g_ZMMenu[slot]=EZMMenu::Closed;
     g_NightfallPage[slot]=0;
+    g_ZMUnlimitedClip[slot]=false;
+    g_ZMNoRecoil[slot]=false;
+    g_ZMAdrenalineUsed[slot]=0;
+    g_ZMAdrenalineActive[slot]=false;
+    g_ZMAdrenalineBaseSpeed[slot]=0.f;
+    g_ZMAdrenalineExpires[slot]=0.f;
     g_NightfallHitEpoch[slot]++;
     g_NightfallInfectionEpoch[slot]++;
 }
@@ -1567,7 +1640,7 @@ static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
         case EZMMenu::Guns: return 8;
         case EZMMenu::ExtraWeapons: return 4;
         case EZMMenu::Pistols: return 6;
-        case EZMMenu::HumanItems: return 8;
+        case EZMMenu::HumanItems: return 6;
         case EZMMenu::ZombieItems: return 5;
         case EZMMenu::Profile: return 1;
         case EZMMenu::ZombieClasses:
@@ -1608,7 +1681,14 @@ static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController*
     static const char* human[]={"GUNS MENU","EXTRA WEAPONS","ITEMS SHOP","ZOMBIE CLASS","PLAYER PROFILE","CLOSE MENU"};
     static const char* zombie[]={"ZOMBIE ITEMS","ZOMBIE CLASS","CLASS ABILITY","PLAYER PROFILE","CLOSE MENU"};
     static const char* categories[]={"RIFLE MENU","PISTOL MENU"};
-    static const char* humanItems[]={"HE GRENADE - $22","MOLOTOV - $38","MEDKIT +50 HP - $45","KEVLAR - $20","FROST DECOY - $50","FLASHBANG - $18","ASSAULT SUIT - $40","EMERGENCY STIM - $35"};
+    static const char* humanItems[]={
+        "UNLIMITED CLIP - $45 / 1x PER ROUND",
+        "NO RECOIL - $45 / 1x PER ROUND",
+        "ADRENALINE SHOT - $15 / 5x PER ROUND",
+        "FROST GRENADE - $30",
+        "NAPALM GRENADE - $35",
+        "KEVLAR ARMOR - $20"
+    };
     static const char* zombieItems[]={"FLESH REPAIR +450 - $26","MUTATION +700 - $45","RAGE SPEED - $55","BLOOD RUSH +300 - $20","BONE ARMOR +600 - $36"};
     if(index<0 || index>=ZM_NightfallCount(page,player))return "";
     switch(page)
@@ -1870,7 +1950,15 @@ static void ZM_NightfallStartRound()
         g_NightfallPage[i]=0;
         g_NightfallHitEpoch[i]++;
         g_NightfallInfectionEpoch[i]++;
+        g_ZMUnlimitedClip[i]=false;
+        g_ZMNoRecoil[i]=false;
+        g_ZMAdrenalineUsed[i]=0;
+        g_ZMAdrenalineActive[i]=false;
+        g_ZMAdrenalineBaseSpeed[i]=0.f;
+        g_ZMAdrenalineExpires[i]=0.f;
     }
+    // A per-round server timer enforces each buyer's own purchased perk.
+    CTimer::Create(0.12f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){return ZM_SpecialItemThink();});
     if(!g_cvarZMNightfallWorkshop.Get()) return;
     if(!g_hNightfallLayout.Get())
         g_hNightfallLayout=CCSCustomHudLayout::Create("zm_ms/nightfall_menu","zmms_nightfall_ui");
@@ -1943,6 +2031,7 @@ static bool ZM_CanPay(CCSPlayerController* p, int price)
 	if (money < price)
 	{
 		ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Not enough money ($%d needed, $%d available).", price, money);
+        ZM_UserAudioOne(p,"zmms.audio.ui.no");
 		return false;
 	}
 	return true;
@@ -1993,12 +2082,11 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 			break;
 		}
 		case EZMMenu::HumanItems:
-			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN ITEM SHOP | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $22  |  \x04!2\x01 Molotov $38");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $45  |  \x04!4\x01 Kevlar $20");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!5\x01 Frost decoy $50 | \x04!6\x01 Flashbang $18");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!7\x01 Assault suit $40 | \x04!8\x01 Emergency stim $35");
-			break;
+            ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN SPECIAL ITEM SHOP | $%d", money);
+            ClientPrint(p, HUD_PRINTTALK, " !1 Unlimited Clip $45 1x | !2 No Recoil $45 1x");
+            ClientPrint(p, HUD_PRINTTALK, " !3 Adrenaline $15 5x | !4 Frost Grenade $30");
+            ClientPrint(p, HUD_PRINTTALK, " !5 Napalm Grenade $35 | !6 Kevlar $20");
+            break;
 		case EZMMenu::ZombieItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE ITEM SHOP | $%d", money);
 			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Flesh repair +450 HP $26 | \x04!2\x01 Mutation +700 HP $45");
@@ -2059,48 +2147,151 @@ static bool ZM_BuyGun(CCSPlayerController* p, bool rifle, int num)
 	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Equipped \x04%s\x01%s.",info->m_pName,g_cvarZMFreeRoundGuns.Get()?"":" (purchased)");
     return true;
 }
+static float ZM_SpecialItemThink()
+{
+    if(!g_cvarZMEnable.Get() || !GetGlobals())return 0.12f;
+    for(int slot=0;slot<GetGlobals()->maxClients;slot++)
+    {
+        if(!g_ZMUnlimitedClip[slot] && !g_ZMNoRecoil[slot] && !g_ZMAdrenalineActive[slot])continue;
+        auto* p=CCSPlayerController::FromSlot(slot);
+        if(!p || !p->IsConnected() || p->m_iTeamNum()!=CS_TEAM_CT ||
+           !p->GetPlayerPawn() || !p->GetPlayerPawn()->IsAlive())
+        {
+            g_ZMUnlimitedClip[slot]=false;
+            g_ZMNoRecoil[slot]=false;
+            g_ZMAdrenalineActive[slot]=false;
+            continue;
+        }
+        auto* pawn=p->GetPlayerPawn();
+        auto* ze=p->GetZEPlayer();
+        if(g_ZMAdrenalineActive[slot] && g_flUniversalTime>=g_ZMAdrenalineExpires[slot])
+        {
+            if(ze && g_ZMAdrenalineBaseSpeed[slot]>0.f)
+                ze->SetMaxSpeed(g_ZMAdrenalineBaseSpeed[slot]);
+            g_ZMAdrenalineActive[slot]=false;
+        }
+        if(!g_cvarZMWeaponPerks.Get())continue;
+        auto* weapons=pawn->m_pWeaponServices();
+        if(!weapons)continue;
+        auto* weapon=weapons->m_hActiveWeapon().Get();
+        if(!weapon || !weapon->GetWeaponVData())continue;
+        auto* data=weapon->GetWeaponVData();
+        if(data->m_GearSlot()!=GEAR_SLOT_RIFLE && data->m_GearSlot()!=GEAR_SLOT_PISTOL)continue;
+        if(g_ZMUnlimitedClip[slot])
+        {
+            const int maxClip=data->m_iMaxClip1();
+            if(maxClip>0 && maxClip<=255 && weapon->m_iClip1()>=0 && weapon->m_iClip1()<maxClip)
+                weapon->m_iClip1=maxClip;
+        }
+        if(g_ZMNoRecoil[slot])
+        {
+            auto* aim=pawn->m_pAimPunchServices();
+            if(aim)
+            {
+                aim->m_unpredictableBaseAngle()=QAngle(0.f,0.f,0.f);
+                aim->m_predictableBaseAngle()=QAngle(0.f,0.f,0.f);
+                aim->m_predictableBaseAngleVel()=QAngle(0.f,0.f,0.f);
+            }
+            // Current CS2 CCSWeaponBase schema: valid only for rifles/pistols.
+            auto* gun=static_cast<CCSWeaponBase*>(weapon);
+            gun->m_fAccuracyPenalty()=0.f;
+            gun->m_iRecoilIndex()=0;
+            gun->m_flRecoilIndex()=0.f;
+        }
+    }
+    return 0.12f;
+}
 static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 {
-	if (!ZM_Allowed(p,zombie)) return;
-	int cost = 0;
-	if (zombie) { const int costs[]={26,45,55,20,36}; if (num<1 || num>5) return; cost=costs[num-1]; }
-	else { const int costs[]={22,38,45,20,50,18,40,35}; if (num<1 || num>8) return; cost=costs[num-1]; }
-	if (!ZM_CanPay(p,cost)) return;
-	CCSPlayerPawn* pawn=p->GetPlayerPawn();
-	bool success=false;
-	if (!zombie)
-	{
-		if (num==1 || num==2 || num==5 || num==6)
-		{
-			CCSPlayer_ItemServices* items=pawn->m_pItemServices();
-			const char* weapon=num==1?"weapon_hegrenade":num==2?"weapon_molotov":num==5?"weapon_decoy":"weapon_flashbang";
-			if(items) success=items->GiveNamedItem(weapon)!=nullptr;
-		}
-		else if ((num==3 || num==8) && pawn->m_iHealth()<200) { pawn->m_iHealth=std::min(200,pawn->m_iHealth()+(num==3?50:35)); success=true; }
-		else if (num==4 || num==7) {
-			auto* items=pawn->m_pItemServices();
-			if(items) success=items->GiveNamedItem(num==4?"item_kevlar":"item_assaultsuit")!=nullptr;
-		}
-	}
-	else
-	{
-		if ((num==1 || num==2 || num==4 || num==5) && pawn->m_iHealth()<7100)
-		{
-			const int add=num==1?450:num==2?700:num==4?300:600;
-			pawn->m_iMaxHealth=std::min(7100,pawn->m_iMaxHealth()+add);
-			pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+add);
-			success=true;
-		}
-		else if (num==3)
-		{
-			ZEPlayer* ze=p->GetZEPlayer();
-			auto cls=ze ? ze->GetActiveZRClass() : nullptr;
-			if (ze && cls && ze->GetMaxSpeed()<cls->flSpeed*1.149f) { ze->SetMaxSpeed(cls->flSpeed*1.15f); success=true; }
-		}
-	}
-	if (!success) { ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Item unavailable or at its limit. No money charged."); return; }
-	p->m_pInGameMoneyServices->m_iAccount = p->m_pInGameMoneyServices->m_iAccount-cost;
-	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Purchased for $%d. Balance: $%d.",cost,static_cast<int>(p->m_pInGameMoneyServices->m_iAccount));
+    if(!ZM_Allowed(p,zombie))return;
+    const int slot=p->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS)return;
+    int cost=0;
+    if(zombie)
+    {
+        const int costs[]={26,45,55,20,36};
+        if(num<1 || num>5)return;
+        cost=costs[num-1];
+    }
+    else
+    {
+        const int costs[]={45,45,15,30,35,20};
+        if(num<1 || num>6)return;
+        cost=costs[num-1];
+        if((num==1 && g_ZMUnlimitedClip[slot]) ||
+           (num==2 && g_ZMNoRecoil[slot]) ||
+           (num==3 && g_ZMAdrenalineUsed[slot]>=kZMAdrenalineMaxUses))
+        {
+            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Item purchase limit reached for this round.");
+            ZM_UserAudioOne(p,"zmms.audio.ui.no");
+            return;
+        }
+        if((num==1 || num==2) && !g_cvarZMWeaponPerks.Get())
+        {
+            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Weapon perks disabled by server configuration.");
+            return;
+        }
+    }
+    if(!ZM_CanPay(p,cost))return;
+    auto* pawn=p->GetPlayerPawn();
+    if(!pawn)return;
+    bool success=false;
+    if(!zombie)
+    {
+        if(num==1){g_ZMUnlimitedClip[slot]=true;success=true;}
+        else if(num==2){g_ZMNoRecoil[slot]=true;success=true;}
+        else if(num==3)
+        {
+            pawn->m_iHealth=std::min(200,static_cast<int>(pawn->m_iHealth())+35);
+            auto* ze=p->GetZEPlayer();
+            if(ze)
+            {
+                if(!g_ZMAdrenalineActive[slot])g_ZMAdrenalineBaseSpeed[slot]=ze->GetMaxSpeed();
+                if(g_ZMAdrenalineBaseSpeed[slot]>0.f)
+                    ze->SetMaxSpeed(g_ZMAdrenalineBaseSpeed[slot]*1.12f);
+                g_ZMAdrenalineActive[slot]=true;
+                g_ZMAdrenalineExpires[slot]=g_flUniversalTime+6.f;
+            }
+            g_ZMAdrenalineUsed[slot]++;
+            success=true;
+        }
+        else if(num==4 || num==5)
+        {
+            auto* services=pawn->m_pItemServices();
+            if(services)success=services->GiveNamedItem(num==4?"weapon_decoy":"weapon_molotov")!=nullptr;
+        }
+        else if(num==6)
+        {
+            auto* services=pawn->m_pItemServices();
+            if(services)success=services->GiveNamedItem("item_kevlar")!=nullptr;
+        }
+    }
+    else
+    {
+        if((num==1 || num==2 || num==4 || num==5) && pawn->m_iHealth()<7100)
+        {
+            const int add=num==1?450:num==2?700:num==4?300:600;
+            pawn->m_iMaxHealth=std::min(7100,static_cast<int>(pawn->m_iMaxHealth())+add);
+            pawn->m_iHealth=std::min(static_cast<int>(pawn->m_iMaxHealth()),static_cast<int>(pawn->m_iHealth())+add);
+            success=true;
+        }
+        else if(num==3)
+        {
+            auto* ze=p->GetZEPlayer();
+            auto cls=ze?ze->GetActiveZRClass():nullptr;
+            if(ze && cls && ze->GetMaxSpeed()<cls->flSpeed*1.149f)
+            {ze->SetMaxSpeed(cls->flSpeed*1.15f);success=true;}
+        }
+    }
+    if(!success)
+    {
+        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Item unavailable or at its limit. No money charged.");
+        ZM_UserAudioOne(p,"zmms.audio.ui.no");
+        return;
+    }
+    p->m_pInGameMoneyServices->m_iAccount=p->m_pInGameMoneyServices->m_iAccount-cost;
+    ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Purchased for $%d. Balance: $%d.",cost,
+        static_cast<int>(p->m_pInGameMoneyServices->m_iAccount));
 }
 static void ZM_ChooseZombieClass(CCSPlayerController* p,int num)
 {
