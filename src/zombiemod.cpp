@@ -25,6 +25,7 @@
 #include "engine2/igameeventsystem.h"
 #include "engine2/ivengineserver2.h"
 #include "entity/cgamerules.h"
+#include "entity/customhudlayout.h"
 #include "entity/cparticlesystem.h"
 #include "entity/cteam.h"
 #include "entity/services.h"
@@ -112,6 +113,7 @@ CConVar<int> g_cvarZMFreezeRadius("zm_freeze_radius", FCVAR_NONE, "When freeze g
 CConVar<float> g_cvarZMFreezeTime("zm_freeze_time", FCVAR_NONE, "When freeze grenades are enabled, how long to freeze them.", 4.0f, true, 1.0f, true, 60.0f);
 CConVar<bool> g_cvarZMFreezeLaser("zm_freeze_laser_radius", FCVAR_NONE, "When freeze grenades are enabled, whether or not to show the laser around the radius.", true);
 CConVar<bool> g_cvarZMInfectCountdown("zm_infect_countdown", FCVAR_NONE, "Show a center-screen initial infection countdown once per second without chat spam.", true);
+CConVar<bool> g_cvarZMNightfallWorkshop("zmms_workshop_menu", FCVAR_NONE, "Enable the native ZM.MS NIGHTFALL Panorama menu after Workshop 3847385796 is installed and compiled", false);
 
 CConVar<int> g_cvarZMInfectSpawnMinCountReq("zm_infect_min_count_req", FCVAR_NONE, "Minimum amount of Players required to spawn Mother Zombies at round start", 2, true, 0, false, 0);
 
@@ -251,9 +253,11 @@ void ZM_SetupCTeams()
 			g_hTeamT = pTeam->GetHandle();
 }
 
+static void ZM_NightfallStartRound();
 void ZM_OnRoundStart(IGameEvent* pEvent)
 {
 	ZM_SetupRespawnToggler();
+	ZM_NightfallStartRound();
 	ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "The game is \x05Humans vs. Zombies\x01, the goal for zombies is to infect all humans by knifing them.");
 
 	if (g_cvarZMInfectSpawnWarning.Get() && g_cvarZMInfectSpawnType.Get() == (int)EZMSpawnType::ZM_IN_PLACE)
@@ -1425,6 +1429,181 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 // The selected team is rechecked for every purchase, not just when opening.
 enum class EZMMenu { Closed, Human, Zombie, Guns, Pistols, HumanItems, ZombieItems, ZombieClasses };
 static EZMMenu g_ZMMenu[MAX_PLAYERS] = {};
+static CHandle<CCSCustomHudLayout> g_hNightfallLayout;
+static int g_NightfallPage[MAX_PLAYERS] = {};
+static int g_NightfallCursor[MAX_PLAYERS] = {};
+static uint64 g_NightfallLastButtons[MAX_PLAYERS] = {};
+
+static int ZM_NightfallCount(EZMMenu page)
+{
+    switch(page)
+    {
+        case EZMMenu::Human: return 4;
+        case EZMMenu::Zombie: return 3;
+        case EZMMenu::Guns: return 8;
+        case EZMMenu::Pistols: return 6;
+        case EZMMenu::HumanItems: return 4;
+        case EZMMenu::ZombieItems: return 3;
+        case EZMMenu::ZombieClasses: return 5;
+        default: return 0;
+    }
+}
+static const char* ZM_NightfallTitle(EZMMenu page)
+{
+    switch(page)
+    {
+        case EZMMenu::Human: return "ZM.MS MENU";
+        case EZMMenu::Zombie: return "ZM.MS MENU";
+        case EZMMenu::Guns: return "RIFLE MENU";
+        case EZMMenu::Pistols: return "PISTOL MENU";
+        case EZMMenu::HumanItems: return "HUMAN ITEMS";
+        case EZMMenu::ZombieItems: return "ZOMBIE ITEMS";
+        case EZMMenu::ZombieClasses: return "ZOMBIE CLASS";
+        default: return "ZM.MS MENU";
+    }
+}
+static std::string ZM_NightfallEntry(EZMMenu page, int index)
+{
+    static const char* guns[]={"AK47","M4A4","M4A1-S","AWP","P90","XM1014","MP9","NEGEV"};
+    static const char* pistols[]={"DESERT EAGLE","USP-S","GLOCK","P250","FIVE-SEVEN","TEC-9"};
+    static const char* human[]={"GUNS MENU","PISTOLS","ITEMS SHOP","ZOMBIE CLASS"};
+    static const char* zombie[]={"ZOMBIE ITEMS","ZOMBIE CLASS","CLASS ABILITY"};
+    static const char* humanItems[]={"HE GRENADE - $300","MOLOTOV - $400","MEDKIT - $1200","ARMOR - $650"};
+    static const char* zombieItems[]={"+2500 HP - $1200","+5000 HP - $2200","RAGE - $2500"};
+    if(index < 0 || index >= ZM_NightfallCount(page)) return "";
+    switch(page)
+    {
+        case EZMMenu::Human: return human[index];
+        case EZMMenu::Zombie: return zombie[index];
+        case EZMMenu::Guns: return guns[index];
+        case EZMMenu::Pistols: return pistols[index];
+        case EZMMenu::HumanItems: return humanItems[index];
+        case EZMMenu::ZombieItems: return zombieItems[index];
+        case EZMMenu::ZombieClasses: {
+            // Match the numbered class selector rather than presenting fictitious choices.
+            return "ZOMBIE CLASS " + std::to_string(index+1);
+        }
+        default: return "";
+    }
+}
+static bool ZM_NightfallReady() { return g_cvarZMNightfallWorkshop.Get() && g_hNightfallLayout.Get() != nullptr; }
+static void ZM_NightfallRefresh(CCSPlayerController* p)
+{
+    if(!p || !ZM_NightfallReady()) return;
+    const int slot=p->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS) return;
+    CCSCustomHudLayout* ui=g_hNightfallLayout.Get();
+    const EZMMenu page=g_ZMMenu[slot];
+    const bool opened=page!=EZMMenu::Closed;
+    ui->SetHasClass("MenuRoot","opened",opened,p);
+    ui->SetHasClass("MenuRoot","menu-open",opened,p);
+    ui->SetHasClass("MenuWindow","menu-open",opened,p);
+    ui->SetHasClass("MenuRoot","active",opened,p);
+    ui->SetHasClass("MenuRoot","hidden",!opened,p);
+    ui->SetHasClass("MenuRoot","visible",opened,p);
+    ui->SetHasClass("MenuRoot","selected",opened,p);
+    ui->SetHasClass("MenuRoot","kb-nav",opened,p);
+    ui->SetHasClass("MenuRoot","no-mouse",opened,p);
+    ui->SetHasClass("MenuRoot","nightfall",opened,p);
+    ui->SetHasClass("MenuRoot","zmms",opened,p);
+    ui->SetHasClass("MenuRoot","keyboard",opened,p);
+    ui->SetHasClass("MenuRoot","priority",opened,p);
+    ui->SetHasClass("MenuRoot","user-open",opened,p);
+    ui->SetHasClass("MenuRoot","dialog-open",opened,p);
+    ui->SetHasClass("MenuRoot","menu-active",opened,p);
+    ui->SetHasClass("MenuRoot","accept-input",opened,p);
+    ui->SetHasClass("MenuRoot","is-open",opened,p);
+    if(!opened) return;
+    const int count=ZM_NightfallCount(page);
+    const int pages=std::max(1,(count+3)/4);
+    const int currentPage=std::clamp(g_NightfallPage[slot],0,pages-1);
+    g_NightfallPage[slot]=currentPage;
+    const std::string title=std::string(ZM_NightfallTitle(page))+" - "+std::to_string(currentPage+1)+"/"+std::to_string(pages);
+    ui->SetDialogVariableString("PageTitle","pageTitle",title,p);
+    for(int i=0;i<4;i++)
+    {
+        const int index=currentPage*4+i;
+        const bool visible=index<count;
+        const std::string n=std::to_string(i+1);
+        ui->SetDialogVariableString("OptionText"+n,"optionText"+n,visible?ZM_NightfallEntry(page,index):"",p);
+        ui->SetDialogVariableString("OptionPrice"+n,"optionPrice"+n,"",p);
+        ui->SetHasClass("OptionButton"+n,"hidden",!visible,p);
+        ui->SetHasClass("OptionButton"+n,"kb-selected",visible && i==g_NightfallCursor[slot],p);
+    }
+}
+static void ZM_NightfallClose(CCSPlayerController* p)
+{
+    if(!p) return;
+    const int slot=p->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS) return;
+    g_ZMMenu[slot]=EZMMenu::Closed;
+    if(ZM_NightfallReady())
+    {
+        CCSCustomHudLayout* ui=g_hNightfallLayout.Get();
+        ui->SetHasClass("MenuRoot","opened",false,p);
+        ui->SetHasClass("MenuRoot","menu-open",false,p);
+        ui->SetHasClass("MenuRoot","menu-active",false,p);
+    }
+}
+bool ZM_IsMenuOpen(int slot)
+{
+    return g_cvarZMEnable.Get() && ZM_NightfallReady() &&
+           slot>=0 && slot<MAX_PLAYERS && g_ZMMenu[slot]!=EZMMenu::Closed;
+}
+static void ZM_Select(CCSPlayerController* p,int num);
+static float ZM_NightfallPoll()
+{
+    if(!g_cvarZMEnable.Get() || !ZM_NightfallReady() || !GetGlobals()) return 0.09f;
+    for(int slot=0;slot<GetGlobals()->maxClients && slot<MAX_PLAYERS;slot++)
+    {
+        auto* p=CCSPlayerController::FromSlot(slot);
+        if(!p || !p->IsConnected() || g_ZMMenu[slot]==EZMMenu::Closed)
+        {
+            g_NightfallLastButtons[slot]=0;continue;
+        }
+        auto* pawn=p->GetPlayerPawn();
+        auto* movement=pawn?pawn->m_pMovementServices():nullptr;
+        if(!movement) continue;
+        const uint64 buttons=*movement->m_nButtons().m_pButtonStates();
+        const uint64 pressed=buttons & ~g_NightfallLastButtons[slot];
+        g_NightfallLastButtons[slot]=buttons;
+        if(pressed&IN_RELOAD) {ZM_NightfallClose(p);continue;}
+        const int count=ZM_NightfallCount(g_ZMMenu[slot]);
+        if(!count) continue;
+        const int pages=std::max(1,(count+3)/4);
+        if(pressed&IN_MOVELEFT) g_NightfallPage[slot]=(g_NightfallPage[slot]+pages-1)%pages;
+        if(pressed&IN_MOVERIGHT) g_NightfallPage[slot]=(g_NightfallPage[slot]+1)%pages;
+        const int pageRows=std::min(4,count-g_NightfallPage[slot]*4);
+        if(pressed&IN_FORWARD) g_NightfallCursor[slot]=(g_NightfallCursor[slot]+pageRows-1)%pageRows;
+        if(pressed&IN_BACK) g_NightfallCursor[slot]=(g_NightfallCursor[slot]+1)%pageRows;
+        g_NightfallCursor[slot]=std::min(g_NightfallCursor[slot],pageRows-1);
+        if(pressed&IN_USE)
+        {
+            ZM_Select(p,g_NightfallPage[slot]*4+g_NightfallCursor[slot]+1);
+        }
+        ZM_NightfallRefresh(p);
+    }
+    return 0.09f;
+}
+static void ZM_NightfallStartRound()
+{
+    for(int i=0;i<MAX_PLAYERS;i++)
+    {
+        g_ZMMenu[i]=EZMMenu::Closed;
+        g_NightfallCursor[i]=g_NightfallPage[i]=0;
+        g_NightfallLastButtons[i]=0;
+    }
+    if(!g_cvarZMNightfallWorkshop.Get()) return;
+    if(!g_hNightfallLayout.Get())
+        g_hNightfallLayout=CCSCustomHudLayout::Create("zm_ms/nightfall_menu","zmms_nightfall_ui");
+    if(!g_hNightfallLayout.Get())
+    {
+        Message("[ZM.MS] NIGHTFALL Panorama layout unavailable; retaining native chat menus.\\n");
+        return;
+    }
+    CTimer::Create(0.09f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){return ZM_NightfallPoll();});
+}
+
 static const char* const g_ZMGuns[] = {"weapon_ak47","weapon_m4a1","weapon_m4a1_silencer","weapon_awp","weapon_p90","weapon_xm1014","weapon_mp9","weapon_negev"};
 static const char* const g_ZMPistols[] = {"weapon_deagle","weapon_usp_silencer","weapon_glock","weapon_p250","weapon_fiveseven","weapon_tec9"};
 
@@ -1469,6 +1648,9 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 		return;
 	}
 	g_ZMMenu[slot] = page;
+	g_NightfallPage[slot]=0;
+	g_NightfallCursor[slot]=0;
+	if(ZM_NightfallReady()) { ZM_NightfallRefresh(p); return; }
 	int money = p->m_pInGameMoneyServices ? static_cast<int>(p->m_pInGameMoneyServices->m_iAccount) : 0;
 	switch (page)
 	{
@@ -1614,7 +1796,7 @@ static void ZM_Select(CCSPlayerController* p,int num)
 	if (!ZM_Valid(p)) return;
 	int slot=p->GetPlayerSlot();
 	if (slot<0 || slot>=MAX_PLAYERS) return;
-	if (num==0) { g_ZMMenu[slot]=EZMMenu::Closed; ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Menu closed."); return; }
+	if (num==0) { ZM_NightfallClose(p); if(!ZM_NightfallReady()) ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Menu closed."); return; }
 	switch(g_ZMMenu[slot])
 	{
 		case EZMMenu::Human:
