@@ -22,7 +22,7 @@
     "enabled": true
   },
   "assaultsuit": {
-    "enabled": false
+    "enabled": true
   },
   "defuser": {
     "enabled": false
@@ -31,7 +31,7 @@
     "enabled": true
   },
   "flashbang": {
-    "enabled": false
+    "enabled": true
   },
   "healthshot": {
     "enabled": false

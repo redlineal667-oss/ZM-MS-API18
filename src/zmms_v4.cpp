@@ -8,16 +8,16 @@
 #include <cmath>
 #include <string>
 
-CConVar<float> zmms_damage_reward_scale("zmms_damage_reward_scale", FCVAR_NONE, "Default human cash reward per zombie damage point; legacy zm_damage_cash_scale overrides if positive.", 0.20f, true, 0.0f, true, 10.0f);
-CConVar<int> zmms_kill_reward("zmms_kill_reward", FCVAR_NONE, "Human reward for killing a zombie.", 500, true, 0, true, 16000);
-CConVar<int> zmms_win_reward("zmms_win_reward", FCVAR_NONE, "Living winner round bonus.", 750, true, 0, true, 16000);
-CConVar<int> zmms_mother_reward("zmms_mother_reward", FCVAR_NONE, "First infected reward.", 500, true, 0, true, 16000);
-CConVar<int> zmms_money_cap("zmms_money_cap", FCVAR_NONE, "ZM.MS reward wallet cap.", 16000, true, 1000, true, 16000);
+CConVar<float> zmms_damage_reward_scale("zmms_damage_reward_scale", FCVAR_NONE, "Default human cash reward per zombie damage point; legacy zm_damage_cash_scale overrides if positive.", 0.004f, true, 0.0f, true, 10.0f);
+CConVar<int> zmms_kill_reward("zmms_kill_reward", FCVAR_NONE, "Human reward for killing a zombie.", 14, true, 0, true, 16000);
+CConVar<int> zmms_win_reward("zmms_win_reward", FCVAR_NONE, "Living winner round bonus.", 12, true, 0, true, 16000);
+CConVar<int> zmms_mother_reward("zmms_mother_reward", FCVAR_NONE, "First infected reward.", 8, true, 0, true, 16000);
+CConVar<int> zmms_money_cap("zmms_money_cap", FCVAR_NONE, "ZM.MS reward wallet cap.", 150, true, 100, true, 16000);
 CConVar<float> zmms_ability_cooldown("zmms_ability_cooldown", FCVAR_NONE, "Class ability cooldown in seconds.", 35.f, true, 10.f, true, 120.f);
 CConVar<bool> zmms_hud_enabled("zmms_hud_enabled", FCVAR_NONE, "Legacy engine count HUD (NIGHTFALL Workshop owns counts when enabled).", false);
 CConVar<float> zmms_hud_interval("zmms_hud_interval", FCVAR_NONE, "Seconds between HUD updates.", 9.f, true, 6.f, true, 30.f);
 
-struct ZMMSRoundInfo { float nextAbility=0.f; int infections=0, kills=0, earnings=0; };
+struct ZMMSRoundInfo { float nextAbility=0.f; float damageMoneyRemainder=0.f; int infections=0, kills=0, earnings=0; };
 static ZMMSRoundInfo g_round[MAX_PLAYERS]{};
 static int Slot(CCSPlayerController* p)
 {
@@ -52,7 +52,18 @@ void ZMMS_RewardHumanDamage(CCSPlayerController* p,float damage,float scale)
 {
     if(Slot(p)<0 || p->m_iTeamNum()!=CS_TEAM_CT || damage<=0) return;
     const float appliedScale = scale > 0.0f ? scale : zmms_damage_reward_scale.Get();
-    Reward(p,std::clamp(static_cast<int>(damage*appliedScale),0,500));
+    // Accumulate fractional credits across hits: at 0.004 dollars/damage,
+    // a 40-damage bullet is worth $0.16, paid once enough damage is dealt.
+    const int slot=Slot(p);
+    if(slot<0)return;
+    auto& account=g_round[slot];
+    account.damageMoneyRemainder+=damage*appliedScale;
+    const int whole=std::clamp(static_cast<int>(account.damageMoneyRemainder),0,60);
+    if(whole>0)
+    {
+        Reward(p,whole);
+        account.damageMoneyRemainder-=whole;
+    }
 }
 void ZMMS_RewardKill(IGameEvent* event)
 {
@@ -152,9 +163,9 @@ void ZMMS_UseAbility(CCSPlayerController* p)
     }
     else if((!V_stricmp(name,"Tank") || !V_stricmp(name,"Bulwark")))
     {
-        pawn->m_iMaxHealth=std::min(10000,pawn->m_iMaxHealth()+1000);
-        pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+1000);
-        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Tank: \x04""Fortify\x01 (+1000 HP).");
+        pawn->m_iMaxHealth=std::min(7100,pawn->m_iMaxHealth()+450);
+        pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+450);
+        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Bulwark: \x04""Fortify\x01 (+450 HP).");
     }
     else if((!V_stricmp(name,"Leaper") || !V_stricmp(name,"Wraith")))
     {

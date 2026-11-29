@@ -308,6 +308,19 @@ public:
 	SCHEMA_FIELD(bool, m_bForcedObserverMode)
 };
 
+// Server schema: keep victim camera steady after bullet hits without
+// changing gun recoil or dealing with raw engine memory offsets.
+class CCSPlayer_AimPunchServices : public CPlayerPawnComponent
+{
+    virtual ~CCSPlayer_AimPunchServices() = 0;
+public:
+    DECLARE_SCHEMA_CLASS(CCSPlayer_AimPunchServices)
+
+    SCHEMA_FIELD(QAngle, m_predictableBaseAngle)
+    SCHEMA_FIELD(QAngle, m_predictableBaseAngleVel)
+    SCHEMA_FIELD(QAngle, m_unpredictableBaseAngle)
+};
+
 class CPlayer_CameraServices : public CPlayerPawnComponent
 {
 	virtual ~CPlayer_CameraServices() = 0;
