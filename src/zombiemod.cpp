@@ -138,14 +138,24 @@ static void ZM_UserAudioAll(const char* event)
         auto* player=CCSPlayerController::FromSlot(i);
         if(!player || !player->IsConnected() || player->IsBot())continue;
         auto* pawn=player->GetPlayerPawn();
-        if(pawn) pawn->EmitSound(event);
+        if(pawn)
+        {
+            // One private sound per client, no doubling/echo from teammates.
+            CSingleRecipientFilter recipient(player->GetPlayerSlot());
+            pawn->EmitSoundFilter(recipient,event);
+        }
     }
 }
 static void ZM_UserAudioOne(CCSPlayerController* player,const char* event)
 {
     if(!player || !player->IsConnected() || !g_cvarZMUserAudio.Get() || !g_cvarZMNightfallWorkshop.Get())return;
     auto* pawn=player->GetPlayerPawn();
-    if(pawn) pawn->EmitSound(event);
+    if(pawn)
+        {
+            // One private sound per client, no doubling/echo from teammates.
+            CSingleRecipientFilter recipient(player->GetPlayerSlot());
+            pawn->EmitSoundFilter(recipient,event);
+        }
 }
 
 // HUD state belongs to the server, not client Panorama. Round timers own the countdown.
@@ -1374,7 +1384,10 @@ void ZM_FinishRound(int iTeamNum)
 		{
 			auto* player = CCSPlayerController::FromSlot(slot);
 			if (player && player->IsConnected() && player->GetPlayerPawn() && !player->IsBot())
-				player->GetPlayerPawn()->EmitSound(event);
+				{
+                    CSingleRecipientFilter recipient(player->GetPlayerSlot());
+                    player->GetPlayerPawn()->EmitSoundFilter(recipient,event);
+                }
 		}
 	}
 	ZM_ToggleRespawn(true, false);
