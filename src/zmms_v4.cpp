@@ -8,6 +8,7 @@
 #include <cmath>
 #include <string>
 
+CConVar<float> zmms_damage_reward_scale("zmms_damage_reward_scale", FCVAR_NONE, "Default human cash reward per zombie damage point; legacy zm_damage_cash_scale overrides if positive.", 0.20f, true, 0.0f, true, 10.0f);
 CConVar<int> zmms_kill_reward("zmms_kill_reward", FCVAR_NONE, "Human reward for killing a zombie.", 500, true, 0, true, 16000);
 CConVar<int> zmms_win_reward("zmms_win_reward", FCVAR_NONE, "Living winner round bonus.", 750, true, 0, true, 16000);
 CConVar<int> zmms_mother_reward("zmms_mother_reward", FCVAR_NONE, "First infected reward.", 500, true, 0, true, 16000);
@@ -49,8 +50,9 @@ void ZMMS_RewardMother(CCSPlayerController* p)
 }
 void ZMMS_RewardHumanDamage(CCSPlayerController* p,float damage,float scale)
 {
-    if(Slot(p)<0 || p->m_iTeamNum()!=CS_TEAM_CT || damage<=0 || scale<=0) return;
-    Reward(p,std::clamp(static_cast<int>(damage*scale),0,500));
+    if(Slot(p)<0 || p->m_iTeamNum()!=CS_TEAM_CT || damage<=0) return;
+    const float appliedScale = scale > 0.0f ? scale : zmms_damage_reward_scale.Get();
+    Reward(p,std::clamp(static_cast<int>(damage*appliedScale),0,500));
 }
 void ZMMS_RewardKill(IGameEvent* event)
 {
