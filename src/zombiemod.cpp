@@ -954,16 +954,30 @@ void ZM_Hook_ClientPutInServer(CPlayerSlot slot, char const* pszName, int type, 
 	if (!pController)
 		return;
 
-	ZEPlayer* pPlayer = pController->GetZEPlayer();
-	if (pPlayer)
-	{
-		pPlayer->SetHitsFromZombies(0);
-		pPlayer->SetHumanTeleUsages(0);
-		pPlayer->SetZombieTeleUsages(0);
-		pPlayer->SetFrozen(false);
-	}
+	// Running ChangeTeam()/TerminateRound() inside ClientPutInServer can
+	// re-enter the signon and player-spawn code before the client is ready.
+	// Defer gameplay initialization until after this engine callback returns.
+	CHandle<CCSPlayerController> hController = pController->GetHandle();
+	CTimer::Create(0.75f, TIMERFLAG_MAP, [hController]() {
+		CCSPlayerController* pJoiningController = hController.Get();
+		if (!pJoiningController || !pJoiningController->IsConnected() || !g_cvarZMEnable.Get())
+			return -1.0f;
 
-	ZM_SpawnPlayer(pController);
+		Message("[ZM.MS] Deferred ZombieMod join: starting gameplay initialization\n");
+		ZEPlayer* pPlayer = pJoiningController->GetZEPlayer();
+		if (pPlayer)
+		{
+			pPlayer->SetHitsFromZombies(0);
+			pPlayer->SetHumanTeleUsages(0);
+			pPlayer->SetZombieTeleUsages(0);
+			pPlayer->SetFrozen(false);
+		}
+
+		Message("[ZM.MS] Deferred ZombieMod join: requesting team and spawn\n");
+		ZM_SpawnPlayer(pJoiningController);
+		Message("[ZM.MS] Deferred ZombieMod join: completed\n");
+		return -1.0f;
+	});
 }
 
 void ZM_Hook_ClientCommand_JoinTeam(CPlayerSlot slot, const CCommand& args)
