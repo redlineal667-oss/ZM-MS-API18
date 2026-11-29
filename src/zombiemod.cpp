@@ -121,6 +121,8 @@ CConVar<bool> g_cvarZMNightfallWorkshop("zmms_workshop_menu", FCVAR_NONE, "Enabl
 CConVar<bool> g_cvarZMBlockRadios("zmms_block_radio_commands", FCVAR_NONE, "Block player radio messages while preserving player pings", true);
 CConVar<bool> g_cvarZMMenuSounds("zmms_menu_sounds", FCVAR_NONE, "Play mounted NIGHTFALL Workshop menu click sounds", true);
 CConVar<bool> g_cvarZMNoDamagePunch("zmms_no_bullet_aimpunch", FCVAR_NONE, "Suppress bullet-hit aim punch, not gun recoil", true);
+CConVar<bool> g_cvarZMNoGroundGuns("zmms_no_ground_guns", FCVAR_NONE, "Automatically remove dropped guns from the ground", true);
+CConVar<bool> g_cvarZMWeaponPerks("zmms_weapon_perks", FCVAR_NONE, "Enable purchased per-player unlimited-clip and no-recoil perks", true);
 CConVar<bool> g_cvarZMFreeRoundGuns("zmms_free_round_guns", FCVAR_NONE, "Human rifle and pistol selection costs no money", true);
 CConVar<int> g_cvarZMReserveAmmo("zmms_reserve_ammo", FCVAR_NONE, "Minimum firearm reserve ammunition granted on equip (0 disables)", 1111, true, 0, true, 9999);
 CConVar<bool> g_cvarZMRoundWinSounds("zmms_round_win_sounds", FCVAR_NONE, "Play the bundled distinct zombie/human victory sound events", true);
@@ -158,6 +160,14 @@ static void ZM_NightfallNotifyInfection(CCSPlayerController* p);
 static void ZM_NightfallPushHud();
 static void ZM_NightfallCloseAll();
 static void ZM_NightfallOnClientJoin(int slot);
+static float ZM_SpecialItemThink();
+static bool g_ZMUnlimitedClip[MAX_PLAYERS]{};
+static bool g_ZMNoRecoil[MAX_PLAYERS]{};
+static int g_ZMAdrenalineUsed[MAX_PLAYERS]{};
+static bool g_ZMAdrenalineActive[MAX_PLAYERS]{};
+static float g_ZMAdrenalineBaseSpeed[MAX_PLAYERS]{};
+static float g_ZMAdrenalineExpires[MAX_PLAYERS]{};
+static constexpr int kZMAdrenalineMaxUses=5;
 
 CConVar<int> g_cvarZMInfectSpawnMinCountReq("zm_infect_min_count_req", FCVAR_NONE, "Minimum amount of Players required to spawn Mother Zombies at round start", 2, true, 0, false, 0);
 
@@ -1596,6 +1606,12 @@ static void ZM_NightfallOnClientJoin(int slot)
     if(slot<0 || slot>=MAX_PLAYERS) return;
     g_ZMMenu[slot]=EZMMenu::Closed;
     g_NightfallPage[slot]=0;
+    g_ZMUnlimitedClip[slot]=false;
+    g_ZMNoRecoil[slot]=false;
+    g_ZMAdrenalineUsed[slot]=0;
+    g_ZMAdrenalineActive[slot]=false;
+    g_ZMAdrenalineBaseSpeed[slot]=0.f;
+    g_ZMAdrenalineExpires[slot]=0.f;
     g_NightfallHitEpoch[slot]++;
     g_NightfallInfectionEpoch[slot]++;
 }
@@ -1609,7 +1625,7 @@ static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
         case EZMMenu::Guns: return 8;
         case EZMMenu::ExtraWeapons: return 4;
         case EZMMenu::Pistols: return 6;
-        case EZMMenu::HumanItems: return 8;
+        case EZMMenu::HumanItems: return 6;
         case EZMMenu::ZombieItems: return 5;
         case EZMMenu::Profile: return 1;
         case EZMMenu::ZombieClasses:
@@ -1650,7 +1666,14 @@ static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController*
     static const char* human[]={"GUNS MENU","EXTRA WEAPONS","ITEMS SHOP","ZOMBIE CLASS","PLAYER PROFILE","CLOSE MENU"};
     static const char* zombie[]={"ZOMBIE ITEMS","ZOMBIE CLASS","CLASS ABILITY","PLAYER PROFILE","CLOSE MENU"};
     static const char* categories[]={"RIFLE MENU","PISTOL MENU"};
-    static const char* humanItems[]={"HE GRENADE - $22","MOLOTOV - $38","MEDKIT +50 HP - $45","KEVLAR - $20","FROST DECOY - $50","FLASHBANG - $18","ASSAULT SUIT - $40","EMERGENCY STIM - $35"};
+    static const char* humanItems[]={
+        "UNLIMITED CLIP - $45 / 1x PER ROUND",
+        "NO RECOIL - $45 / 1x PER ROUND",
+        "ADRENALINE SHOT - $15 / 5x PER ROUND",
+        "FROST GRENADE - $30",
+        "NAPALM GRENADE - $35",
+        "KEVLAR ARMOR - $20"
+    };
     static const char* zombieItems[]={"FLESH REPAIR +450 - $26","MUTATION +700 - $45","RAGE SPEED - $55","BLOOD RUSH +300 - $20","BONE ARMOR +600 - $36"};
     if(index<0 || index>=ZM_NightfallCount(page,player))return "";
     switch(page)
@@ -1912,7 +1935,15 @@ static void ZM_NightfallStartRound()
         g_NightfallPage[i]=0;
         g_NightfallHitEpoch[i]++;
         g_NightfallInfectionEpoch[i]++;
+        g_ZMUnlimitedClip[i]=false;
+        g_ZMNoRecoil[i]=false;
+        g_ZMAdrenalineUsed[i]=0;
+        g_ZMAdrenalineActive[i]=false;
+        g_ZMAdrenalineBaseSpeed[i]=0.f;
+        g_ZMAdrenalineExpires[i]=0.f;
     }
+    // A per-round server timer enforces each buyer's own purchased perk.
+    CTimer::Create(0.12f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){return ZM_SpecialItemThink();});
     if(!g_cvarZMNightfallWorkshop.Get()) return;
     if(!g_hNightfallLayout.Get())
         g_hNightfallLayout=CCSCustomHudLayout::Create("zm_ms/nightfall_menu","zmms_nightfall_ui");
