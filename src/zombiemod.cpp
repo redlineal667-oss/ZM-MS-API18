@@ -71,8 +71,8 @@ CConVar<bool> g_cvarZMEnable("zm_enable", (FCVAR_REPLICATED | FCVAR_SPONLY | FCV
 CConVar<CUtlString> g_cvarZMVersion("zm_version", (FCVAR_REPLICATED | FCVAR_SPONLY | FCVAR_NOTIFY), "ZombieMod version", "4.2.1-API18-port");
 CConVar<CUtlString> g_cvarZMHumanWinOverlayParticle("zm_human_win_overlay_particle", FCVAR_NONE, "Screenspace particle to display when human win", "");
 CConVar<CUtlString> g_cvarZMZombieWinOverlayParticle("zm_zombie_win_overlay_particle", FCVAR_NONE, "Screenspace particle to display when zombie win", "");
-CConVar<int> g_cvarZMInfectSpawnType("zm_infect_spawn_type", FCVAR_NONE, "Type of Mother Zombies Spawn [0 = MZ spawn where they stand, 1 = MZ get teleported back to spawn on being picked]", (int)EZMSpawnType::ZM_RESPAWN, true, 0, true, 1);
-CConVar<bool> g_cvarZMInfectSpawnWarning("zm_infect_spawn_warning", FCVAR_NONE, "Whether to warn players of zombies spawning between humans", true);
+CConVar<int> g_cvarZMInfectSpawnType("zm_infect_spawn_type", FCVAR_NONE, "Type of Mother Zombies Spawn [0 = MZ spawn where they stand, 1 = MZ get teleported back to spawn on being picked]", (int)EZMSpawnType::ZM_IN_PLACE, true, 0, true, 1);
+CConVar<bool> g_cvarZMInfectSpawnWarning("zm_infect_spawn_warning", FCVAR_NONE, "Whether to warn players of zombies spawning between humans", false);
 CConVar<float> g_cvarZMKnockbackScale("zm_knockback_scale", FCVAR_NONE, "Global knockback scale", 5.0f);
 CConVar<float> g_cvarZMMoanInterval("zm_sounds_moan_interval", FCVAR_NONE, "How often in seconds should zombies moan", 30.0f, true, 0.0f, false, 0.0f);
 CConVar<bool> g_cvarZMInfectShake("zm_infect_shake", FCVAR_NONE, "Whether to shake a player's view on infect", true);
@@ -83,8 +83,8 @@ CConVar<int> g_cvarZMInfectSpawnMZRatio("zm_infect_spawn_mz_ratio", FCVAR_NONE, 
 CConVar<int> g_cvarZMInfectSpawnMinCount("zm_infect_spawn_mz_min_count", FCVAR_NONE, "Minimum amount of Mother Zombies to be spawned at round start", 1, true, 0, false, 0);
 CConVar<int> g_cvarZMMZImmunityReduction("zm_mz_immunity_reduction", FCVAR_NONE, "How much mz immunity to reduce for each player per round (0-100)", 20, true, 0, true, 100);
 CConVar<float> g_cvarZMRespawnDelay("zm_respawn_delay", FCVAR_NONE, "Time before a zombie is automatically respawned, -1 disables this. Note that maps can still manually respawn at any time", 5.0f, true, -1.0f, false, 0.0f);
-CConVar<int> g_cvarZMInfectSpawnTimeMin("zm_infect_spawn_time_min", FCVAR_NONE, "Minimum time in which Mother Zombies should be picked, after round start", 15, true, 0, false, 0);
-CConVar<int> g_cvarZMInfectSpawnTimeMax("zm_infect_spawn_time_max", FCVAR_NONE, "Maximum time in which Mother Zombies should be picked, after round start", 15, true, 1, false, 0);
+CConVar<int> g_cvarZMInfectSpawnTimeMin("zm_infect_spawn_time_min", FCVAR_NONE, "Minimum time in which Mother Zombies should be picked, after round start", 10, true, 0, false, 0);
+CConVar<int> g_cvarZMInfectSpawnTimeMax("zm_infect_spawn_time_max", FCVAR_NONE, "Maximum time in which Mother Zombies should be picked, after round start", 10, true, 1, false, 0);
 CConVar<int> g_cvarZMGroanChance("zm_sounds_groan_chance", FCVAR_NONE, "How likely should a zombie groan whenever they take damage (1 / N)", 5, true, 1, false, 0);
 CConVar<bool> g_cvarZMNapalmGrenades("zm_napalm_enable", FCVAR_NONE, "Whether to use napalm grenades", true);
 CConVar<float> g_cvarZMNapalmDuration("zm_napalm_burn_duration", FCVAR_NONE, "How long in seconds should zombies burn from napalm grenades", 5.0f, true, 0.0f, false, 0.0f);
@@ -111,7 +111,7 @@ CConVar<bool> g_cvarZMFreezeGrenades("zm_freeze_grenades", FCVAR_NONE, "When ena
 CConVar<int> g_cvarZMFreezeRadius("zm_freeze_radius", FCVAR_NONE, "When freeze grenades are enabled, what radius to freeze zombies.", 200, true, 1, true, 1000);
 CConVar<float> g_cvarZMFreezeTime("zm_freeze_time", FCVAR_NONE, "When freeze grenades are enabled, how long to freeze them.", 4.0f, true, 1.0f, true, 60.0f);
 CConVar<bool> g_cvarZMFreezeLaser("zm_freeze_laser_radius", FCVAR_NONE, "When freeze grenades are enabled, whether or not to show the laser around the radius.", true);
-CConVar<bool> g_cvarZMInfectCountdown("zm_infect_countdown", FCVAR_NONE, "When enabled, displays a message every 5 sections showing remaining time before initial infection.", true);
+CConVar<bool> g_cvarZMInfectCountdown("zm_infect_countdown", FCVAR_NONE, "Show a center-screen initial infection countdown once per second without chat spam.", true);
 
 CConVar<int> g_cvarZMInfectSpawnMinCountReq("zm_infect_min_count_req", FCVAR_NONE, "Minimum amount of Players required to spawn Mother Zombies at round start", 2, true, 0, false, 0);
 
@@ -524,7 +524,7 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
 		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
 		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
-		if (newMoney>oldMoney) ClientPrint(pAttackerController, HUD_PRINTTALK, ZM_PREFIX "Infecting humans earns $%d.", newMoney-oldMoney);
+		// Infection rewards are silent; the victim receives the infection HUD instead.
 	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
 
@@ -534,7 +534,7 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	if (!pVictimPawn)
 		return;
 
-	ZEPlayer* pAttacker = pAttackerController->GetZEPlayer();
+	ZEPlayer* pAttacker = pAttackerController ? pAttackerController->GetZEPlayer() : nullptr;
 	if (pAttacker)
 	{
 		int health = 0;
@@ -572,13 +572,15 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	if (pZEPlayer && !pZEPlayer->IsInfected())
 	{
 		pZEPlayer->SetInfectState(true);
+		if (wasHuman && !bDontBroadcast)
+			SendHudMessage(pZEPlayer, 3, EHudPriority::InfectionNotice, "<span color='#FF6B6B'>YOU ARE INFECTED</span>");
 
 		ZEPlayerHandle hPlayer = pZEPlayer->GetHandle();
 		CTimer::Create(rand() % (int)g_cvarZMMoanInterval.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [hPlayer]() { return ZM_MoanTimer(hPlayer); });
 	}
 }
 
-void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<SpawnPoint*> spawns)
+void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<SpawnPoint*> spawns, bool bPrimaryMother = true)
 {
 	CCSPlayerPawn* pVictimPawn = (CCSPlayerPawn*)pVictimController->GetPawn();
 	if (!pVictimPawn)
@@ -591,7 +593,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 	ZM_StripAndGiveKnife(pVictimPawn);
 
 	// pick random spawn point
-	if (g_cvarZMInfectSpawnType.Get() == (int)EZMSpawnType::ZM_RESPAWN)
+	if (g_cvarZMInfectSpawnType.Get() == (int)EZMSpawnType::ZM_RESPAWN && !spawns.empty())
 	{
 		int randomindex = rand() % spawns.size();
 		Vector origin = spawns[randomindex]->GetAbsOrigin();
@@ -602,7 +604,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 
 	pVictimPawn->EmitSound("zr.amb.scream");
 
-	std::shared_ptr<ZRZombieClass> pClass = g_pZRPlayerClassManager->GetZombieClass("MotherZombie");
+	std::shared_ptr<ZRZombieClass> pClass = bPrimaryMother ? g_pZRPlayerClassManager->GetZombieClass("MotherZombie") : nullptr;
 	if (pClass)
 		g_pZRPlayerClassManager->ApplyZombieClass(pClass, pVictimPawn);
 	else
@@ -613,12 +615,17 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 	ZEPlayer* pZEPlayer = pVictimController->GetZEPlayer();
 
 	pZEPlayer->SetInfectState(true);
+	SendHudMessage(pZEPlayer, 3, EHudPriority::InfectionNotice, "<span color='#FF6B6B'>YOU ARE INFECTED</span>");
 
 	ZEPlayerHandle hPlayer = pZEPlayer->GetHandle();
-	CTimer::Create(rand() % (int)g_cvarZMMoanInterval.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [hPlayer]() { return ZM_MoanTimer(hPlayer); });
+	if (g_cvarZMMoanInterval.Get() > 1.f)
+		CTimer::Create(rand() % (int)g_cvarZMMoanInterval.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [hPlayer]() { return ZM_MoanTimer(hPlayer); });
 
-	g_MotherZombies.push_back(hPlayer);
-	ZMMS_RewardMother(pVictimController);
+	if (bPrimaryMother)
+	{
+		g_MotherZombies.push_back(hPlayer);
+		ZMMS_RewardMother(pVictimController);
+	}
 }
 
 // make players who've been picked as MZ recently less likely to be picked again
@@ -646,9 +653,13 @@ void ZM_InitialInfection()
 		vecCandidateControllers.push_back(pController);
 	}
 
-	// the num of mz to infect
-	int iMZToInfect = vecCandidateControllers.size() / g_cvarZMInfectSpawnMZRatio.Get();
-	iMZToInfect = g_cvarZMInfectSpawnMinCount.Get() > iMZToInfect ? g_cvarZMInfectSpawnMinCount.Get() : iMZToInfect;
+	// CS1.6-style outbreak: 1 initial zombie (2-9 players), 2 (10-17), 3 (18+).
+	// Always leave at least one living human; only the first infected receives the
+	// MotherZombie class and mother bonus.
+	const int aliveCandidates = static_cast<int>(vecCandidateControllers.size());
+	int iMZToInfect = aliveCandidates >= 18 ? 3 : (aliveCandidates >= 10 ? 2 : 1);
+	iMZToInfect = std::clamp(iMZToInfect, 0, std::max(0, aliveCandidates - 1));
+	int motherCount = 0;
 	bool vecIsMZ[MAX_PLAYERS] = {false};
 
 	if (vecCandidateControllers.size() < g_cvarZMInfectSpawnMinCountReq.Get())
@@ -707,7 +718,7 @@ void ZM_InitialInfection()
 				continue;
 			}
 
-			ZM_InfectMotherZombie(pController, spawns);
+			ZM_InfectMotherZombie(pController, spawns, motherCount++ == 0);
 			pPlayer->SetImmunity(100);
 			vecIsMZ[pPlayer->GetPlayerSlot().Get()] = true;
 
@@ -729,8 +740,8 @@ void ZM_InitialInfection()
 	if (g_cvarZMRespawnDelay.Get() < 0.0f)
 		g_bRespawnEnabled = false;
 
-	SendHudMessageAll(4, EHudPriority::InfectionCountdown, "<span color='#FF4444'>Infection has started!</span>");
-	ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "First infection has started! Good luck, survivors!");
+	// The last countdown frame expires naturally; no duplicate chat announcement.
+	SendHudMessageAll(1, EHudPriority::InfectionCountdown, "<span color='#FF8A50'>INFECTION STARTED</span>");
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
 	ZMMS_StartStatusHud();
 }
@@ -759,10 +770,7 @@ void ZM_StartInitialCountdown()
 		{
 			// Single short HUD update per second; never stack white panels.
 			SendHudMessageAll(1, EHudPriority::InfectionCountdown,
-				"<span color='#FF4444'>Infection in</span> <span color='#FFFFFF'>%i</span>", g_iInfectionCountDown);
-
-			if (g_iInfectionCountDown % 5 == 0)
-				ClientPrintAll(HUD_PRINTTALK, "%sFirst infection in \7%i %s\1!", ZM_PREFIX, g_iInfectionCountDown, g_iInfectionCountDown == 1 ? "second" : "seconds");
+				"<span color='#FF9B4A'>INFECTION IN %is</span>", g_iInfectionCountDown);
 		}
 		(*iSecondsElapsed)++;
 
