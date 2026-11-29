@@ -8,6 +8,8 @@ bool ZMNF_ToggleMenu(CCSPlayerController* player);
 void ZMNF_Close(CCSPlayerController* player);
 void ZMNF_Countdown(int seconds);
 bool ZMNF_IsEnabled();
+bool ZMNF_IsOpen(CCSPlayerController* player);
+void ZM_NightfallOpenMain(CCSPlayerController* player);
 void ZMNF_Infected(CCSPlayerController* player);
 void ZMNF_Hit(CCSPlayerController* zombie, CCSPlayerController* attacker, int damage);
 void ZMNF_RoundWinner(int team);
