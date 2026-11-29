@@ -154,7 +154,7 @@ void ZMMS_UseAbility(CCSPlayerController* p)
     {
         pawn->m_iMaxHealth=std::min(60000,pawn->m_iMaxHealth()+2000);
         pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+2000);
-        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Tank: \x04Fortify\x01 (+2000 HP).");
+        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Tank: \x04""Fortify\x01 (+2000 HP).");
     }
     else if(!V_stricmp(name,"Leaper"))
     {
