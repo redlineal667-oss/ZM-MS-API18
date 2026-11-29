@@ -173,6 +173,9 @@ static void ZM_NightfallOnClientJoin(int slot);
 static float ZM_SpecialItemThink();
 static bool g_ZMUnlimitedClip[MAX_PLAYERS]{};
 static bool g_ZMNoRecoil[MAX_PLAYERS]{};
+// NIGHTFALL V5.7: prevent changing free loadout more than once per round.
+static bool g_ZMRifleChosen[MAX_PLAYERS]{};
+static bool g_ZMPistolChosen[MAX_PLAYERS]{};
 static int g_ZMAdrenalineUsed[MAX_PLAYERS]{};
 static bool g_ZMAdrenalineActive[MAX_PLAYERS]{};
 static float g_ZMAdrenalineBaseSpeed[MAX_PLAYERS]{};
@@ -1623,6 +1626,8 @@ static void ZM_NightfallOnClientJoin(int slot)
     g_NightfallPage[slot]=0;
     g_ZMUnlimitedClip[slot]=false;
     g_ZMNoRecoil[slot]=false;
+    g_ZMRifleChosen[slot]=false;
+    g_ZMPistolChosen[slot]=false;
     g_ZMAdrenalineUsed[slot]=0;
     g_ZMAdrenalineActive[slot]=false;
     g_ZMAdrenalineBaseSpeed[slot]=0.f;
@@ -1638,7 +1643,7 @@ static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
         case EZMMenu::Zombie: return 5;
         case EZMMenu::GunCategories: return 2;
         case EZMMenu::Guns: return 8;
-        case EZMMenu::ExtraWeapons: return 4;
+        case EZMMenu::ExtraWeapons: return 8;
         case EZMMenu::Pistols: return 6;
         case EZMMenu::HumanItems: return 6;
         case EZMMenu::ZombieItems: return 5;
@@ -1676,7 +1681,7 @@ static const char* ZM_NightfallTitle(EZMMenu page)
 static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController* player)
 {
     static const char* guns[]={"AK-47","M4A4","M4A1-S","AWP","P90","XM1014","MP9","NEGEV"};
-    static const char* extras[]={"P90","XM1014","MP9","NEGEV"};
+    static const char* extras[]={"P90","XM1014","MP9","NEGEV","M249","NOVA","MAG-7","SAWED-OFF"};
     static const char* pistols[]={"DESERT EAGLE","USP-S","GLOCK","P250","FIVE-SEVEN","TEC-9"};
     static const char* human[]={"GUNS MENU","EXTRA WEAPONS","ITEMS SHOP","ZOMBIE CLASS","PLAYER PROFILE","CLOSE MENU"};
     static const char* zombie[]={"ZOMBIE ITEMS","ZOMBIE CLASS","CLASS ABILITY","PLAYER PROFILE","CLOSE MENU"};
@@ -1732,6 +1737,11 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
     const EZMMenu page=g_ZMMenu[slot];
     const bool opened=page!=EZMMenu::Closed;
     ui->SetHasClass("MenuRoot","opened",opened,p);
+    // V5.7: page classes let the same six Workshop buttons use correct submenu icons.
+    const EZMMenu pageForStyle=g_ZMMenu[slot];
+    const EZMMenu pageTypes[]={EZMMenu::Human,EZMMenu::Zombie,EZMMenu::GunCategories,EZMMenu::Guns,EZMMenu::ExtraWeapons,EZMMenu::Pistols,EZMMenu::HumanItems,EZMMenu::ZombieItems,EZMMenu::ZombieClasses,EZMMenu::Profile};
+    const char* styleNames[]={"view-human","view-zombie","view-categories","view-rifles","view-extra","view-pistols","view-human-items","view-zombie-items","view-classes","view-profile"};
+    for(int j=0;j<10;j++)ui->SetHasClass("MenuRoot",styleNames[j],pageForStyle==pageTypes[j],p);
     ui->SetHasClass("NightfallScreen","menu-open",opened,p);
     ui->SetHasClass("MenuHintRoot","visible",!opened,p);
     ui->SetInputCaptureEnabled(opened,p);
@@ -1745,9 +1755,13 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
         "PAGE "+std::to_string(current+1)+" / "+std::to_string(pages),p);
     ui->SetHasClass("BtnPagePrev","disabled",current==0,p);
     ui->SetHasClass("BtnPageNext","disabled",current+1>=pages,p);
+    const bool rifleLocked=(page==EZMMenu::Guns || page==EZMMenu::ExtraWeapons) && g_ZMRifleChosen[slot];
+    const bool pistolLocked=page==EZMMenu::Pistols && g_ZMPistolChosen[slot];
     ui->SetDialogVariableString("PageSubtitle","pageSubtitle",
+        rifleLocked?"RIFLE ALREADY SELECTED THIS ROUND":
+        pistolLocked?"PISTOL ALREADY SELECTED THIS ROUND":
         (page==EZMMenu::Human || page==EZMMenu::Zombie)?"SELECT A CATEGORY":
-        page==EZMMenu::Profile?"RANK SYSTEM IN DEVELOPMENT":"CLICK AN ITEM TO SELECT",p);
+        page==EZMMenu::Profile?"RANK SYSTEM IN DEVELOPMENT":"SELECT AN OPTION",p);
     // Profile fields use native flags and stored preferences, not invented XP.
     ui->SetDialogVariableString("ProfileName","profileName",p->GetPlayerName(),p);
     std::string rank="UNRANKED";
@@ -1790,6 +1804,7 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
         ui->SetDialogVariableString("OptionText"+n,"optionText"+n,
             visible?ZM_NightfallEntry(page,index,p):"",p);
         ui->SetHasClass("OptionButton"+n,"hidden",!visible,p);
+        ui->SetHasClass("OptionButton"+n,"chosen",rifleLocked || pistolLocked,p);
     }
 }
 // Authoritative zombie hit feedback: updated only when a human damages an actual zombie.
@@ -1952,6 +1967,8 @@ static void ZM_NightfallStartRound()
         g_NightfallInfectionEpoch[i]++;
         g_ZMUnlimitedClip[i]=false;
         g_ZMNoRecoil[i]=false;
+        g_ZMRifleChosen[i]=false;
+        g_ZMPistolChosen[i]=false;
         g_ZMAdrenalineUsed[i]=0;
         g_ZMAdrenalineActive[i]=false;
         g_ZMAdrenalineBaseSpeed[i]=0.f;
@@ -2004,7 +2021,7 @@ static void ZM_NightfallStartRound()
     });
 }
 
-static const char* const g_ZMGuns[] = {"weapon_ak47","weapon_m4a1","weapon_m4a1_silencer","weapon_awp","weapon_p90","weapon_xm1014","weapon_mp9","weapon_negev"};
+static const char* const g_ZMGuns[] = {"weapon_ak47","weapon_m4a1","weapon_m4a1_silencer","weapon_awp","weapon_p90","weapon_xm1014","weapon_mp9","weapon_negev","weapon_m249","weapon_nova","weapon_mag7","weapon_sawedoff"};
 static const char* const g_ZMPistols[] = {"weapon_deagle","weapon_usp_silencer","weapon_glock","weapon_p250","weapon_fiveseven","weapon_tec9"};
 
 static bool ZM_Valid(CCSPlayerController* p) { return g_cvarZMEnable.Get() && p && p->IsConnected(); }
@@ -2074,7 +2091,7 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 			bool guns=page!=EZMMenu::Pistols;
             bool extra=page==EZMMenu::ExtraWeapons;
             ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "%s | $%d",extra?"EXTRA WEAPONS":guns?"RIFLES":"PISTOLS",money);
-            for(int i=0;i<(extra?4:guns?8:6);i++)
+            for(int i=0;i<(extra?8:guns?8:6);i++)
             {
                 const WeaponInfo_t* info=FindWeaponInfoByClass(guns?g_ZMGuns[i+(extra?4:0)]:g_ZMPistols[i]);
 				if (info) ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - $%d", i+1, info->m_pName, info->m_nPrice);
@@ -2117,7 +2134,15 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 static bool ZM_BuyGun(CCSPlayerController* p, bool rifle, int num)
 {
 	if (!ZM_Allowed(p,false)) return false;
-	if (num < 1 || num > (rifle ? 8 : 6)) return false;
+    const int slot=p->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS)return false;
+    if(rifle ? g_ZMRifleChosen[slot] : g_ZMPistolChosen[slot])
+    {
+        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "You have already selected a %s this round.",rifle?"rifle":"pistol");
+        ZM_UserAudioOne(p,"zmms.audio.ui.no");
+        return false;
+    }
+	if (num < 1 || num > (rifle ? 12 : 6)) return false;
 	const WeaponInfo_t* info = FindWeaponInfoByClass(rifle ? g_ZMGuns[num-1] : g_ZMPistols[num-1]);
 	if (!info || !g_pZRWeaponConfig->FindWeapon(info->m_pClass))
 	{
@@ -2144,6 +2169,8 @@ static bool ZM_BuyGun(CCSPlayerController* p, bool rifle, int num)
 		return false;
 	}
 	if (!g_cvarZMFreeRoundGuns.Get()) p->m_pInGameMoneyServices->m_iAccount = p->m_pInGameMoneyServices->m_iAccount - info->m_nPrice;
+    if(rifle)g_ZMRifleChosen[slot]=true;
+    else g_ZMPistolChosen[slot]=true;
 	ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "Equipped \x04%s\x01%s.",info->m_pName,g_cvarZMFreeRoundGuns.Get()?"":" (purchased)");
     return true;
 }
