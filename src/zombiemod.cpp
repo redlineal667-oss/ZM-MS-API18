@@ -1608,8 +1608,8 @@ static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController*
     static const char* human[]={"GUNS MENU","EXTRA WEAPONS","ITEMS SHOP","ZOMBIE CLASS","PLAYER PROFILE","CLOSE MENU"};
     static const char* zombie[]={"ZOMBIE ITEMS","ZOMBIE CLASS","CLASS ABILITY","PLAYER PROFILE","CLOSE MENU"};
     static const char* categories[]={"RIFLE MENU","PISTOL MENU"};
-    static const char* humanItems[]={"HE GRENADE - $300","MOLOTOV - $400","MEDKIT +50 HP - $1200","KEVLAR - $650","FROST DECOY - $450","FLASHBANG - $250","ASSAULT SUIT - $900","EMERGENCY STIM - $850"};
-    static const char* zombieItems[]={"FLESH REPAIR +900 - $550","MUTATION +1500 - $1250","RAGE SPEED - $1900","BLOOD RUSH +700 - $500","BONE ARMOR +1200 - $1100"};
+    static const char* humanItems[]={"HE GRENADE - $22","MOLOTOV - $38","MEDKIT +50 HP - $45","KEVLAR - $20","FROST DECOY - $50","FLASHBANG - $18","ASSAULT SUIT - $40","EMERGENCY STIM - $35"};
+    static const char* zombieItems[]={"FLESH REPAIR +450 - $26","MUTATION +700 - $45","RAGE SPEED - $55","BLOOD RUSH +300 - $20","BONE ARMOR +600 - $36"};
     if(index<0 || index>=ZM_NightfallCount(page,player))return "";
     switch(page)
     {
@@ -1994,16 +1994,16 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 		}
 		case EZMMenu::HumanItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN ITEM SHOP | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $300  |  \x04!2\x01 Molotov $400");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $1200  |  \x04!4\x01 Kevlar $650");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!5\x01 Frost decoy $450 | \x04!6\x01 Flashbang $250");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!7\x01 Assault suit $900 | \x04!8\x01 Emergency stim $850");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 HE Grenade $22  |  \x04!2\x01 Molotov $38");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Medkit +50 HP $45  |  \x04!4\x01 Kevlar $20");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!5\x01 Frost decoy $50 | \x04!6\x01 Flashbang $18");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!7\x01 Assault suit $40 | \x04!8\x01 Emergency stim $35");
 			break;
 		case EZMMenu::ZombieItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE ITEM SHOP | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Flesh repair +900 HP $550 | \x04!2\x01 Mutation +1500 HP $1250");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Rage +15%% speed $1900 | \x04!4\x01 Blood rush +700 HP $500");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!5\x01 Bone armor +1200 HP $1100");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Flesh repair +450 HP $26 | \x04!2\x01 Mutation +700 HP $45");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Rage +15%% speed $55 | \x04!4\x01 Blood rush +300 HP $20");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!5\x01 Bone armor +600 HP $36");
 			break;
 		case EZMMenu::Profile:
             ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Profile displays in the mouse HUD. Select !1 to return.");
@@ -2063,8 +2063,8 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 {
 	if (!ZM_Allowed(p,zombie)) return;
 	int cost = 0;
-	if (zombie) { const int costs[]={550,1250,1900,500,1100}; if (num<1 || num>5) return; cost=costs[num-1]; }
-	else { const int costs[]={300,400,1200,650,450,250,900,850}; if (num<1 || num>8) return; cost=costs[num-1]; }
+	if (zombie) { const int costs[]={26,45,55,20,36}; if (num<1 || num>5) return; cost=costs[num-1]; }
+	else { const int costs[]={22,38,45,20,50,18,40,35}; if (num<1 || num>8) return; cost=costs[num-1]; }
 	if (!ZM_CanPay(p,cost)) return;
 	CCSPlayerPawn* pawn=p->GetPlayerPawn();
 	bool success=false;
@@ -2084,10 +2084,10 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 	}
 	else
 	{
-		if ((num==1 || num==2 || num==4 || num==5) && pawn->m_iHealth()<10000)
+		if ((num==1 || num==2 || num==4 || num==5) && pawn->m_iHealth()<7100)
 		{
-			const int add=num==1?900:num==2?1500:num==4?700:1200;
-			pawn->m_iMaxHealth=std::min(10000,pawn->m_iMaxHealth()+add);
+			const int add=num==1?450:num==2?700:num==4?300:600;
+			pawn->m_iMaxHealth=std::min(7100,pawn->m_iMaxHealth()+add);
 			pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+add);
 			success=true;
 		}
