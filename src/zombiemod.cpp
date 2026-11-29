@@ -94,7 +94,7 @@ CConVar<int> g_cvarZMGroanChance("zm_sounds_groan_chance", FCVAR_NONE, "How like
 CConVar<bool> g_cvarZMNapalmGrenades("zm_napalm_enable", FCVAR_NONE, "Whether to use napalm grenades", true);
 CConVar<float> g_cvarZMNapalmDuration("zm_napalm_burn_duration", FCVAR_NONE, "How long in seconds should zombies burn from napalm grenades", 5.0f, true, 0.0f, false, 0.0f);
 CConVar<float> g_cvarZMNapalmFullDamage("zm_napalm_full_damage", FCVAR_NONE, "The amount of damage needed to apply full burn duration for napalm grenades (max grenade damage is 99)", 50.0f, true, 0.0f, true, 99.0f);
-CConVar<float> g_cvarZMDamageCashScale("zm_damage_cash_scale", FCVAR_NONE, "Multiplier on cash given when damaging zombies (0.0 = disabled)", 0.20f, true, 0.0f, false, 100.0f);
+CConVar<float> g_cvarZMDamageCashScale("zm_damage_cash_scale", FCVAR_NONE, "Legacy damage cash multiplier (0 uses the cheaper ZM.MS economy)", 0.0f, true, 0.0f, false, 100.0f);
 CConVar<int> g_cvarZMDefaultWinnerTeam("zm_default_winner_team", FCVAR_NONE, "Which team wins when time ran out [1 = Draw, 2 = Zombies, 3 = Humans]", CS_TEAM_SPECTATOR, true, 1, true, 3);
 CConVar<bool> g_cvarZMZteleHuman("zm_ztele_allow_humans", FCVAR_NONE, "Whether to allow humans to use zmtele", false);
 CConVar<bool> g_cvarZMZteleZombie("zm_ztele_allow_zombies", FCVAR_NONE, "Whether to allow zombies to use zmtele", false);
@@ -109,7 +109,7 @@ CConVar<bool> g_cvarZMInfiniteAmmo("zm_infinite_ammo", FCVAR_NONE, "Whether or n
 CConVar<int> g_cvarZMInfiniteAmmoTotal("zm_infinite_ammo_total", FCVAR_NONE, "The total amount of actual bullets to count as 'infinite'.", 9999, true, 999, true, 99999);
 CConVar<bool> g_cvarZMUserPresToFile("zm_user_prefs_to_file", FCVAR_NONE, "Whether to save user prefs to a file if cs2f_user_prefs_api is not set [Folder on server needs to be read/writeable by the game and is game/csgo/addons/cs2fixes/data]", true);
 
-CConVar<int> g_cvarZMInfectReward("zm_infect_reward", FCVAR_NONE, "Money reward when a zombie infects a human.", 600, true, 0, true, 16000);
+CConVar<int> g_cvarZMInfectReward("zm_infect_reward", FCVAR_NONE, "Money reward when a zombie infects a human.", 16, true, 0, true, 16000);
 CConVar<bool> g_cvarZMRunWithBots("zm_run_with_bots", FCVAR_NONE, "When true, the server will end rounds as normal when only bots exist in the server.", false);
 
 CConVar<bool> g_cvarZMFreezeGrenades("zm_freeze_grenades", FCVAR_NONE, "When enabled, decoy grenades freeze people in the freeze radius.", false);
@@ -120,6 +120,7 @@ CConVar<bool> g_cvarZMInfectCountdown("zm_infect_countdown", FCVAR_NONE, "Show a
 CConVar<bool> g_cvarZMNightfallWorkshop("zmms_workshop_menu", FCVAR_NONE, "Enable native ZM.MS NIGHTFALL Panorama when the Workshop addon is mounted", false);
 CConVar<bool> g_cvarZMBlockRadios("zmms_block_radio_commands", FCVAR_NONE, "Block player radio messages while preserving player pings", true);
 CConVar<bool> g_cvarZMMenuSounds("zmms_menu_sounds", FCVAR_NONE, "Play mounted NIGHTFALL Workshop menu click sounds", true);
+CConVar<bool> g_cvarZMNoDamagePunch("zmms_no_bullet_aimpunch", FCVAR_NONE, "Suppress bullet-hit aim punch, not gun recoil", true);
 CConVar<bool> g_cvarZMFreeRoundGuns("zmms_free_round_guns", FCVAR_NONE, "Human rifle and pistol selection costs no money", true);
 CConVar<int> g_cvarZMReserveAmmo("zmms_reserve_ammo", FCVAR_NONE, "Minimum firearm reserve ammunition granted on equip (0 disables)", 1111, true, 0, true, 9999);
 CConVar<bool> g_cvarZMRoundWinSounds("zmms_round_win_sounds", FCVAR_NONE, "Play the bundled distinct zombie/human victory sound events", true);
@@ -128,6 +129,7 @@ static int g_NightfallInfectionRemaining = 0;
 static int g_NightfallWinnerTeam = CS_TEAM_NONE;
 static int g_NightfallLastStatusTick = -1;
 static float g_NightfallOutbreakUntil = 0.f;
+static float g_NightfallOutbreakShowAt = 0.f;
 static float g_NightfallWinnerUntil = 0.f;
 static bool ZM_NightfallReady();
 static void ZM_NightfallNotifyInfection(CCSPlayerController* p);
@@ -166,6 +168,14 @@ void ZM_OnLevelInit()
 		// Necessary to fix bots kicked/joining infinitely when forced to CT https://github.com/Source2ZE/ZombieReborn/issues/64
 		g_pEngineServer2->ServerCommand("bot_quota_mode fill");
 		g_pEngineServer2->ServerCommand("mp_autoteambalance 0");
+        // Built-in per-team collision: pass standing teammates, boost heads,
+        // and keep opposing teams solid; do not use global debris noblock.
+        g_pEngineServer2->ServerCommand("mp_solid_teammates 2");
+        g_pEngineServer2->ServerCommand("mp_solid_enemies 1");
+        // Small wallet; guns remain free and shops use ZM.MS money.
+        g_pEngineServer2->ServerCommand("mp_startmoney 25");
+        g_pEngineServer2->ServerCommand("mp_maxmoney 150");
+        g_pEngineServer2->ServerCommand("mp_afterroundmoney 0");
 		g_pEngineServer2->ServerCommand("mp_maxrounds 0");
 		g_pEngineServer2->ServerCommand("mp_winlimit 0");
 		g_pEngineServer2->ServerCommand("mp_halftime 0");
@@ -370,7 +380,7 @@ void ZM_ApplyKnockback(CCSPlayerPawn* pHuman, CCSPlayerPawn* pVictim, float flDa
 	std::shared_ptr<ZRWeapon> pWeapon = g_pZRWeaponConfig->FindWeapon(szWeapon);
 	std::shared_ptr<ZRHitgroup> pHitgroup = g_pZRHitgroupConfig->FindHitgroupIndex(hitgroup);
 	// player shouldn't be able to pick up that weapon in the first place, but just in case
-	if (!pWeapon)
+	if (!pWeapon || g_cvarZMKnockbackScale.Get()<=0.0f)
 		return;
 	float flWeaponKnockbackScale = pWeapon->flKnockback;
 	float flHitgroupKnockbackScale = 1.0f;
@@ -387,7 +397,7 @@ void ZM_ApplyKnockback(CCSPlayerPawn* pHuman, CCSPlayerPawn* pVictim, float flDa
 void ZM_ApplyKnockbackExplosion(CBaseEntity* pProjectile, CCSPlayerPawn* pVictim, int iDamage, bool bMolotov)
 {
 	std::shared_ptr<ZRWeapon> pWeapon = g_pZRWeaponConfig->FindWeapon(pProjectile->GetClassname());
-	if (!pWeapon)
+	if (!pWeapon || g_cvarZMKnockbackScale.Get()<=0.0f)
 		return;
 	float flWeaponKnockbackScale = pWeapon->flKnockback;
 
@@ -805,7 +815,8 @@ void ZM_InitialInfection()
 
 	// The last countdown frame expires naturally; no duplicate chat announcement.
 	g_NightfallInfectionRemaining = 0;
-	g_NightfallOutbreakUntil = g_flUniversalTime + 3.0f;
+	g_NightfallOutbreakShowAt = g_flUniversalTime + 1.0f;
+	g_NightfallOutbreakUntil = g_flUniversalTime + 4.0f;
 	g_NightfallLastStatusTick = -1;
 	if (!ZM_NightfallReady())
 		SendHudMessageAll(1, EHudPriority::InfectionCountdown, "<span color='#FF8A50'>INFECTION STARTED</span>");
@@ -1090,6 +1101,27 @@ void ZM_Hook_ClientCommand_JoinTeam(CPlayerSlot slot, const CCommand& args)
 
 void ZM_OnPlayerTakeDamage(CCSPlayerPawn* pVictimPawn, const CTakeDamageInfo* pInfo, const float damage)
 {
+    // Hit reaction differs from actual weapon recoil. We reset only bullet
+    // impact punch after the engine applies damage. No health is suppressed.
+    if(pInfo && pVictimPawn && pVictimPawn->IsAlive() &&
+       (pInfo->m_bitsDamageType & DMG_BULLET) && g_cvarZMNoDamagePunch.Get())
+    {
+        const CHandle<CCSPlayerPawn> victim=pVictimPawn->GetHandle();
+        CTimer::Create(0.f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[victim](){
+            auto* pawn=victim.Get();
+            if(pawn && pawn->IsAlive())
+            {
+                auto* punch=pawn->m_pAimPunchServices();
+                if(punch)
+                {
+                    punch->m_unpredictableBaseAngle()=QAngle(0.f,0.f,0.f);
+                    punch->m_predictableBaseAngle()=QAngle(0.f,0.f,0.f);
+                    punch->m_predictableBaseAngleVel()=QAngle(0.f,0.f,0.f);
+                }
+            }
+            return -1.f;
+        });
+    }
 	// bullet & knife only
 	if ((!(pInfo->m_bitsDamageType & DMG_BULLET) && !(pInfo->m_bitsDamageType & DMG_SLASH)) || !pInfo->m_pTrace || !pInfo->m_pTrace->m_pHitbox)
 		return;
@@ -1277,32 +1309,8 @@ void ZM_FinishRound(int iTeamNum)
 	g_NightfallWinnerUntil = g_flUniversalTime + 3.5f;
 	g_NightfallInfectionRemaining = 0;
 	g_NightfallLastStatusTick = -1;
-	// Round-scoped poll timers can be cancelled immediately when a round ends,
-	// so deliver the winner panel synchronously before any such cancellation.
-	if (ZM_NightfallReady())
-		ZM_NightfallPushHud();
-	ZMMS_RewardRound(iTeamNum);
-	if (ZM_NightfallReady())
-	{
-		// Repaint when round-scoped HUD timer is cancelled and clear the win
-		// banner before the next round or map change.
-		CTimer::Create(3.6f,TIMERFLAG_MAP,[](){
-			g_NightfallWinnerTeam=CS_TEAM_NONE;
-			g_NightfallWinnerUntil=0.f;
-			g_NightfallLastStatusTick=-1;
-			ZM_NightfallPushHud();
-			return -1.f;
-		});
-	}
-	if (!ZM_NightfallReady())
-	{
-		if (iTeamNum == CS_TEAM_T)
-			SendHudMessageAll(5, EHudPriority::InfectionCountdown, "<span color='#FF4444'>Zombies won!</span>");
-		else if (iTeamNum == CS_TEAM_CT)
-			SendHudMessageAll(5, EHudPriority::InfectionCountdown, "<span color='#BEFFBE'>Humans won!</span>");
-		else
-			SendHudMessageAll(5, EHudPriority::InfectionCountdown, "Round ended in a draw.");
-	}
+	// Clear custom infection bar on round end. CS2 itself shows the winner.
+    if (ZM_NightfallReady()) ZM_NightfallPushHud();
 	// Bundled CS2Fixes events require no new audio package. Keep feedback
 	// local to each listener instead of relying on one distant emitter.
 	if (g_cvarZMRoundWinSounds.Get() && GetGlobals() && (iTeamNum == CS_TEAM_T || iTeamNum == CS_TEAM_CT))
@@ -1759,9 +1767,8 @@ static void ZM_NightfallPushHud()
         else if(p->m_iTeamNum()==CS_TEAM_T) zombies++;
     }
     const bool countdown=g_ZMRoundState==EZMRoundState::ROUND_START && g_NightfallInfectionRemaining>0;
-    const bool outbreak=g_ZMRoundState==EZMRoundState::POST_INFECTION && g_flUniversalTime<g_NightfallOutbreakUntil;
-    const bool winner=g_ZMRoundState==EZMRoundState::ROUND_END && g_flUniversalTime<g_NightfallWinnerUntil
-        && (g_NightfallWinnerTeam==CS_TEAM_T || g_NightfallWinnerTeam==CS_TEAM_CT);
+    const bool outbreak=g_ZMRoundState==EZMRoundState::POST_INFECTION && g_flUniversalTime>=g_NightfallOutbreakShowAt && g_flUniversalTime<g_NightfallOutbreakUntil;
+    // CS2 default win banner is the sole winner announcement.
     auto* ui=g_hNightfallLayout.Get();
     for(int i=0;i<GetGlobals()->maxClients;i++)
     {
@@ -1769,18 +1776,22 @@ static void ZM_NightfallPushHud()
         if(!player || !player->IsConnected() || player->IsBot()) continue;
         // Permanent independent overlay: never hide when another HUD or menu opens.
         ui->SetHasClass("TeamCountRoot","visible",true,player);
+        ui->SetHasClass("MoneyHudRoot","visible",true,player);
+        const int cash=player->m_pInGameMoneyServices?
+            std::max(0,static_cast<int>(player->m_pInGameMoneyServices->m_iAccount)):0;
+        ui->SetDialogVariableString("MoneyHudValue","walletMoney",
+            "$"+std::to_string(cash),player);
         ui->SetHasClass("MenuHintRoot","visible",g_ZMMenu[i]==EZMMenu::Closed,player);
         ui->SetDialogVariableString("HumanCountText","humans","HUMANS: "+std::to_string(humans),player);
         ui->SetDialogVariableString("ZombieCountText","zombies","ZOMBIES: "+std::to_string(zombies),player);
-        const bool shown=countdown || outbreak || winner;
+        const bool shown=countdown || outbreak;
         ui->SetHasClass("CompactCountdownRoot","visible",shown,player);
         ui->SetHasClass("CompactCountdownRoot","outbreak-started",outbreak,player);
-        ui->SetHasClass("CompactCountdownRoot","zombies-win",winner && g_NightfallWinnerTeam==CS_TEAM_T,player);
-        ui->SetHasClass("CompactCountdownRoot","humans-win",winner && g_NightfallWinnerTeam==CS_TEAM_CT,player);
+        ui->SetHasClass("CompactCountdownRoot","zombies-win",false,player);
+        ui->SetHasClass("CompactCountdownRoot","humans-win",false,player);
         if(shown)
         {
-            const std::string msg=winner?(g_NightfallWinnerTeam==CS_TEAM_T?"ZOMBIES WON":"HUMANS WON"):
-                outbreak?"INFECTION HAS STARTED":
+            const std::string msg=outbreak?"INFECTION HAS STARTED":
                 "INFECTION IN "+std::to_string(g_NightfallInfectionRemaining)+"s";
             ui->SetDialogVariableString("CompactCountdownText","countdown",msg,player);
         }
@@ -1851,6 +1862,7 @@ static void ZM_NightfallStartRound()
     g_NightfallWinnerTeam=CS_TEAM_NONE;
     g_NightfallWinnerUntil=0.f;
     g_NightfallOutbreakUntil=0.f;
+    g_NightfallOutbreakShowAt=0.f;
     g_NightfallLastStatusTick=-1;
     for(int i=0;i<MAX_PLAYERS;i++)
     {
