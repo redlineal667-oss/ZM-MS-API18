@@ -1940,7 +1940,7 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 	if (!ZM_Valid(p)) return;
 	int slot = p->GetPlayerSlot();
 	if (slot < 0 || slot >= MAX_PLAYERS) return;
-	bool requiresHuman = page == EZMMenu::Human || page == EZMMenu::GunCategories || page == EZMMenu::Guns || page == EZMMenu::Pistols || page == EZMMenu::HumanItems;
+	bool requiresHuman = page == EZMMenu::Human || page == EZMMenu::GunCategories || page == EZMMenu::Guns || page == EZMMenu::ExtraWeapons || page == EZMMenu::Pistols || page == EZMMenu::HumanItems;
 	bool requiresZombie = page == EZMMenu::Zombie || page == EZMMenu::ZombieItems;
 	if ((requiresHuman && p->m_iTeamNum() != CS_TEAM_CT) || (requiresZombie && p->m_iTeamNum() != CS_TEAM_T))
 	{
@@ -1949,31 +1949,33 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 	}
 	g_ZMMenu[slot] = page;
 	g_NightfallPage[slot]=0;
-	g_NightfallCursor[slot]=0;
 	if(ZM_NightfallReady()) { ZM_NightfallRefresh(p); return; }
 	int money = p->m_pInGameMoneyServices ? static_cast<int>(p->m_pInGameMoneyServices->m_iAccount) : 0;
 	switch (page)
 	{
 		case EZMMenu::Human:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "HUMAN MENU | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Guns Menu  |  \x04!2\x01 Item Shop  |  \x04!3\x01 Zombie Class");
-			ClientPrint(p, HUD_PRINTTALK, " \x04!4\x01 Close");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Guns | \x04!2\x01 Extra Weapons | \x04!3\x01 Items");
+            ClientPrint(p, HUD_PRINTTALK, " \x04!4\x01 Zombie Classes | \x04!5\x01 Profile | \x04!6\x01 Close");
 			break;
 		case EZMMenu::Zombie:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE MENU | $%d", money);
-			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Zombie Item Shop  |  \x04!2\x01 Zombie Classes  |  \x04!3\x01 Ability");
+			ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Zombie Items | \x04!2\x01 Zombie Classes | \x04!3\x01 Ability");
+            ClientPrint(p, HUD_PRINTTALK, " \x04!4\x01 Profile | \x04!5\x01 Close");
 			break;
 		case EZMMenu::GunCategories:
             ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "GUNS MENU - choose a category");
             ClientPrint(p, HUD_PRINTTALK, " \x04!1\x01 Rifle Menu  |  \x04!2\x01 Pistol Menu");
             break;
 		case EZMMenu::Guns:
+        case EZMMenu::ExtraWeapons:
 		case EZMMenu::Pistols: {
-			bool guns = page == EZMMenu::Guns;
-			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "%s | $%d", guns ? "GUNS" : "PISTOLS", money);
-			for (int i=0; i<(guns ? 8 : 6); i++)
-			{
-				const WeaponInfo_t* info = FindWeaponInfoByClass(guns ? g_ZMGuns[i] : g_ZMPistols[i]);
+			bool guns=page!=EZMMenu::Pistols;
+            bool extra=page==EZMMenu::ExtraWeapons;
+            ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "%s | $%d",extra?"EXTRA WEAPONS":guns?"RIFLES":"PISTOLS",money);
+            for(int i=0;i<(extra?4:guns?8:6);i++)
+            {
+                const WeaponInfo_t* info=FindWeaponInfoByClass(guns?g_ZMGuns[i+(extra?4:0)]:g_ZMPistols[i]);
 				if (info) ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - $%d", i+1, info->m_pName, info->m_nPrice);
 			}
 			break;
@@ -1991,8 +1993,11 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 			ClientPrint(p, HUD_PRINTTALK, " \x04!3\x01 Rage +15%% speed $1900 | \x04!4\x01 Blood rush +700 HP $500");
 			ClientPrint(p, HUD_PRINTTALK, " \x04!5\x01 Bone armor +1200 HP $1100");
 			break;
-		case EZMMenu::ZombieClasses: {
-			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE CLASSES (choice applies at next infection)");
+		case EZMMenu::Profile:
+            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Profile displays in the mouse HUD. Select !1 to return.");
+            break;
+        case EZMMenu::ZombieClasses: {
+            ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE CLASSES (choice applies at next infection)");
 			std::vector<std::shared_ptr<ZRClass>> classes;
 			g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T, classes, p);
 			int index=0;
@@ -2105,45 +2110,114 @@ static void ZM_ChooseZombieClass(CCSPlayerController* p,int num)
 }
 static void ZM_Select(CCSPlayerController* p,int num)
 {
-	if (!ZM_Valid(p)) return;
-	int slot=p->GetPlayerSlot();
-	if (slot<0 || slot>=MAX_PLAYERS) return;
-	if (num==0) { ZM_NightfallClose(p); if(!ZM_NightfallReady()) ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Menu closed."); return; }
-	switch(g_ZMMenu[slot])
-	{
-		case EZMMenu::Human:
-            if(p->m_iTeamNum()!=CS_TEAM_CT) break;
-            if(num==1) ZM_ShowMenu(p,EZMMenu::GunCategories);
-            else if(num==2) ZM_ShowMenu(p,EZMMenu::HumanItems);
-            else if(num==3) ZM_ShowMenu(p,EZMMenu::ZombieClasses);
-            else if(num==4) ZM_NightfallClose(p);
+    if(!ZM_Valid(p))return;
+    const int slot=p->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS)return;
+    if(num==0){ZM_NightfallClose(p);return;}
+    if(num<1 || num>ZM_NightfallCount(g_ZMMenu[slot],p))return;
+    switch(g_ZMMenu[slot])
+    {
+        case EZMMenu::Human:
+            if(p->m_iTeamNum()!=CS_TEAM_CT)break;
+            if(num==1)ZM_ShowMenu(p,EZMMenu::GunCategories);
+            else if(num==2)ZM_ShowMenu(p,EZMMenu::ExtraWeapons);
+            else if(num==3)ZM_ShowMenu(p,EZMMenu::HumanItems);
+            else if(num==4)ZM_ShowMenu(p,EZMMenu::ZombieClasses);
+            else if(num==5)ZM_ShowMenu(p,EZMMenu::Profile);
+            else if(num==6)ZM_NightfallClose(p);
+            return;
+        case EZMMenu::Zombie:
+            if(p->m_iTeamNum()!=CS_TEAM_T)break;
+            if(num==1)ZM_ShowMenu(p,EZMMenu::ZombieItems);
+            else if(num==2)ZM_ShowMenu(p,EZMMenu::ZombieClasses);
+            else if(num==3){ZMMS_UseAbility(p);ZM_NightfallClose(p);}
+            else if(num==4)ZM_ShowMenu(p,EZMMenu::Profile);
+            else if(num==5)ZM_NightfallClose(p);
             return;
         case EZMMenu::GunCategories:
-            if(p->m_iTeamNum()!=CS_TEAM_CT) break;
-            if(num==1) ZM_ShowMenu(p,EZMMenu::Guns);
-            else if(num==2) ZM_ShowMenu(p,EZMMenu::Pistols);
+            if(p->m_iTeamNum()!=CS_TEAM_CT)break;
+            if(num==1)ZM_ShowMenu(p,EZMMenu::Guns);
+            else if(num==2)ZM_ShowMenu(p,EZMMenu::Pistols);
             return;
-		case EZMMenu::Zombie:
-			if (p->m_iTeamNum()!=CS_TEAM_T) break;
-			if (num==1) ZM_ShowMenu(p,EZMMenu::ZombieItems);
-			else if (num==2) ZM_ShowMenu(p,EZMMenu::ZombieClasses);
-			else if (num==3) ZMMS_UseAbility(p);
-			return;
-		case EZMMenu::Guns:
-            if(ZM_BuyGun(p,true,num)) ZM_ShowMenu(p,EZMMenu::Pistols);
+        case EZMMenu::ExtraWeapons:
+            if(ZM_BuyGun(p,true,num+4))ZM_ShowMenu(p,EZMMenu::Pistols);
+            return;
+        case EZMMenu::Guns:
+            if(ZM_BuyGun(p,true,num))ZM_ShowMenu(p,EZMMenu::Pistols);
             return;
         case EZMMenu::Pistols:
-            if(ZM_BuyGun(p,false,num)) ZM_NightfallClose(p);
+            if(ZM_BuyGun(p,false,num))ZM_NightfallClose(p);
             return;
-		case EZMMenu::HumanItems: ZM_BuyItem(p,false,num); return;
-		case EZMMenu::ZombieItems: ZM_BuyItem(p,true,num); return;
-		case EZMMenu::ZombieClasses: ZM_ChooseZombieClass(p,num); ZM_NightfallClose(p); return;
-		default: break;
-	}
-	ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Type !zmenu to open the correct team menu.");
+        case EZMMenu::HumanItems:ZM_BuyItem(p,false,num);return;
+        case EZMMenu::ZombieItems:ZM_BuyItem(p,true,num);return;
+        case EZMMenu::ZombieClasses:
+            ZM_ChooseZombieClass(p,num);
+            ZM_NightfallClose(p);
+            return;
+        case EZMMenu::Profile:
+            if(num==1)ZM_ShowMenu(p,p->m_iTeamNum()==CS_TEAM_T?EZMMenu::Zombie:EZMMenu::Human);
+            return;
+        default:break;
+    }
 }
-CON_COMMAND_CHAT(zmenu,"- ZombieMod team menu") {
-	if (!ZM_Valid(player)) return;
+static void ZM_NightfallClick(CCSPlayerController* p,CCSCustomHudLayout* layout,const std::string& button)
+{
+    if(!ZM_Valid(p) || !ZM_NightfallReady() || layout!=g_hNightfallLayout.Get())return;
+    const int slot=p->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS || g_ZMMenu[slot]==EZMMenu::Closed)return;
+    const EZMMenu page=g_ZMMenu[slot];
+    if(button=="BtnClose" || button=="BtnBackdrop")
+    {ZM_NightfallClose(p);return;}
+    if(button=="BtnMain")
+    {
+        ZM_NightfallPlayMenuSound(p,true);
+        ZM_ShowMenu(p,p->m_iTeamNum()==CS_TEAM_T?EZMMenu::Zombie:EZMMenu::Human);
+        return;
+    }
+    if(button=="BtnProfile")
+    {
+        ZM_NightfallPlayMenuSound(p,true);
+        ZM_ShowMenu(p,EZMMenu::Profile);
+        return;
+    }
+    if(button=="BtnBack")
+    {
+        ZM_NightfallPlayMenuSound(p,true);
+        EZMMenu parent=p->m_iTeamNum()==CS_TEAM_T?EZMMenu::Zombie:EZMMenu::Human;
+        if(page==EZMMenu::Guns || page==EZMMenu::Pistols)parent=EZMMenu::GunCategories;
+        ZM_ShowMenu(p,parent);
+        return;
+    }
+    const int count=ZM_NightfallCount(page,p);
+    const int maxPage=std::max(0,(count+kNightfallPageSize-1)/kNightfallPageSize-1);
+    if(button=="BtnPagePrev" || button=="BtnPageNext")
+    {
+        const int next=g_NightfallPage[slot]+(button=="BtnPageNext"?1:-1);
+        if(next>=0 && next<=maxPage)
+        {
+            g_NightfallPage[slot]=next;
+            ZM_NightfallPlayMenuSound(p);
+            ZM_NightfallRefresh(p);
+        }
+        return;
+    }
+    const std::string prefix="OptionButton";
+    if(button.size()==prefix.size()+1 && button.compare(0,prefix.size(),prefix)==0 &&
+       button[prefix.size()]>='1' && button[prefix.size()]<='6')
+    {
+        const int option=g_NightfallPage[slot]*kNightfallPageSize+button[prefix.size()]-'0';
+        if(option>=1 && option<=count)
+        {
+            ZM_NightfallPlayMenuSound(p,true);
+            ZM_Select(p,option);
+        }
+    }
+}
+CON_COMMAND_CHAT(zmenu,"- Toggle mouse menu") {
+    if(!ZM_Valid(player))return;
+    const int slot=player->GetPlayerSlot();
+    if(ZM_NightfallReady() && slot>=0 && slot<MAX_PLAYERS && g_ZMMenu[slot]!=EZMMenu::Closed)
+    {ZM_NightfallClose(player);return;}
 	if (player->m_iTeamNum()==CS_TEAM_CT) ZM_ShowMenu(player,EZMMenu::Human);
 	else if (player->m_iTeamNum()==CS_TEAM_T) ZM_ShowMenu(player,EZMMenu::Zombie);
 	else ClientPrint(player,HUD_PRINTTALK,ZM_PREFIX "Join a team. You may choose a class with !zombieclass.");
