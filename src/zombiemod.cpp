@@ -116,6 +116,14 @@ CConVar<bool> g_cvarZMFreezeGrenades("zm_freeze_grenades", FCVAR_NONE, "When ena
 CConVar<int> g_cvarZMFreezeRadius("zm_freeze_radius", FCVAR_NONE, "When freeze grenades are enabled, what radius to freeze zombies.", 200, true, 1, true, 1000);
 CConVar<float> g_cvarZMFreezeTime("zm_freeze_time", FCVAR_NONE, "When freeze grenades are enabled, how long to freeze them.", 4.0f, true, 1.0f, true, 60.0f);
 CConVar<bool> g_cvarZMFreezeLaser("zm_freeze_laser_radius", FCVAR_NONE, "When freeze grenades are enabled, whether or not to show the laser around the radius.", true);
+// NIGHTFALL V5.8: world-space effects for ice and fire, separate from HUD.
+CConVar<bool> g_cvarZMFrostFX("zmms_frost_fx", FCVAR_NONE, "Draw frost shockwaves and ice cages around frozen zombies", true);
+CConVar<bool> g_cvarZMFrostAudio("zmms_frost_audio", FCVAR_NONE, "Play NIGHTFALL frost impact audio when Workshop V5.8 is mounted", true);
+CConVar<bool> g_cvarZMNapalmFX("zmms_napalm_fx", FCVAR_NONE, "Draw warm flare effects around zombies burning from human grenades", true);
+static int g_ZMFrostEpoch[MAX_PLAYERS]{};
+static float g_ZMNapalmVisualAt[MAX_PLAYERS]{};
+static float g_ZMNapalmLastAudioAt = -100.f;
+static void ZM_DrawNapalmImpact(const Vector& origin);
 CConVar<bool> g_cvarZMInfectCountdown("zm_infect_countdown", FCVAR_NONE, "Show a center-screen initial infection countdown once per second without chat spam.", true);
 CConVar<bool> g_cvarZMNightfallWorkshop("zmms_workshop_menu", FCVAR_NONE, "Enable native ZM.MS NIGHTFALL Panorama when the Workshop addon is mounted", false);
 CConVar<bool> g_cvarZMBlockRadios("zmms_block_radio_commands", FCVAR_NONE, "Block player radio messages while preserving player pings", true);
@@ -991,6 +999,26 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 				IgnitePawn(pVictimPawn, flDuration, pAttackerPawn, pAttackerPawn, nullptr, DMG_FALL);
 			}
 
+            // Grenade/Molotov fire remains the real CS2 inferno, with a short
+            // extra amber burst at its first impact on each zombie.
+            if (g_cvarZMNapalmFX.Get() && (bInferno || (bGrenade && g_cvarZMNapalmGrenades.Get())) &&
+                pVictimController)
+            {
+                const int victimSlot=pVictimController->GetPlayerSlot();
+                if(victimSlot>=0 && victimSlot<MAX_PLAYERS &&
+                   (g_ZMNapalmVisualAt[victimSlot]==0.f ||
+                    g_flUniversalTime-g_ZMNapalmVisualAt[victimSlot]>=3.f))
+                {
+                    g_ZMNapalmVisualAt[victimSlot]=g_flUniversalTime;
+                    auto where=pVictimPawn->GetAbsOrigin();
+                    ZM_DrawNapalmImpact(Vector(where.x,where.y,where.z+36.f));
+                    if(g_flUniversalTime-g_ZMNapalmLastAudioAt>=3.5f)
+                    {
+                        g_ZMNapalmLastAudioAt=g_flUniversalTime;
+                        ZM_UserAudioAll("zmms.fx.napalm.ignite");
+                    }
+                }
+            }
 			if (bGrenade || bInferno)
 				ZM_ApplyKnockbackExplosion((CBaseEntity*)pInflictor, (CCSPlayerPawn*)pVictimPawn, (int)pInfo->m_flDamage, bInferno);
 		}
@@ -1498,6 +1526,101 @@ static void ZM_DrawLaserBetween(const std::vector<Vector>& startPos,
 	
 }
 
+
+static void ZM_DrawColoredFX(const std::vector<Vector>& begins,
+                            const std::vector<Vector>& ends,
+                            const char* kvColor, Color tint,
+                            float width, float life)
+{
+    if(!g_pEntitySystem || life<=0.f)return;
+    const size_t count=std::min(begins.size(),ends.size());
+    for(size_t i=0;i<count;i++)
+    {
+        CEntityKeyValues* values=g_pEntitySystem->CreateEntityKeyValues(nullptr,&begins[i]);
+        if(!values)continue;
+        values->SetString("rendercolor",kvColor);
+        values->SetString("width","2.5");
+        values->SetInt("renderamt",220);
+        values->SetInt("HDRColorScale",2);
+        values->SetInt("spawnflags",1);
+        CBeam* beam=g_pEntitySystem->SpawnEntityByClassname<CBeam>("env_beam",values);
+        if(!beam)continue;
+        beam->m_clrRender()=tint;
+        beam->m_fWidth()=width;
+        beam->m_bTurnedOff()=false;
+        beam->m_nBeamFlags()=512;
+        beam->m_vecEndPos()=*(VectorWS*)&ends[i];
+        const CHandle<CBeam> beamHandle=beam->GetHandle();
+        CTimer::Create(life,TIMERFLAG_MAP|TIMERFLAG_ROUND,[beamHandle](){
+            if(auto* activeBeam=beamHandle.Get())activeBeam->Remove();
+            return -1.f;
+        });
+    }
+}
+// Native Source 2 beams: a brief radial ice shockwave, visible on any map
+// without adding unverified particle paths or custom materials.
+static void ZM_DrawFrostBurst(const Vector& origin,float radius)
+{
+    if(!g_cvarZMFrostFX.Get())return;
+    constexpr float tau=6.2831853f;
+    const float r=std::min(390.f,std::max(70.f,radius));
+    std::vector<Vector> a,b;
+    for(int i=0;i<16;i++)
+    {
+        const float angle=tau*static_cast<float>(i)/16.f;
+        const float cs=std::cos(angle), sn=std::sin(angle);
+        a.emplace_back(origin.x+cs*10.f,origin.y+sn*10.f,origin.z+12.f);
+        b.emplace_back(origin.x+cs*r,origin.y+sn*r,origin.z+18.f+(i%3)*9.f);
+    }
+    // A two-layer expanding snowflake silhouette; no permanent beam entities.
+    for(int i=0;i<12;i++)
+    {
+        const float theta=tau*static_cast<float>(i)/12.f;
+        const float next=tau*static_cast<float>(i+1)/12.f;
+        a.emplace_back(origin.x+std::cos(theta)*r*.44f,
+                       origin.y+std::sin(theta)*r*.44f,origin.z+25.f);
+        b.emplace_back(origin.x+std::cos(next)*r*.44f,
+                       origin.y+std::sin(next)*r*.44f,origin.z+25.f);
+    }
+    ZM_DrawColoredFX(a,b,"75 210 255",Color(75,210,255),2.7f,0.42f);
+}
+static void ZM_DrawFrozenZombieFX(const Vector& center,float duration)
+{
+    if(!g_cvarZMFrostFX.Get())return;
+    constexpr float tau=6.2831853f;
+    std::vector<Vector> a,b;
+    // Eight ice pillars and a connected crystal crown.
+    for(int i=0;i<8;i++)
+    {
+        const float th=tau*static_cast<float>(i)/8.f;
+        const float tn=tau*static_cast<float>(i+1)/8.f;
+        const float px=center.x+std::cos(th)*33.f;
+        const float py=center.y+std::sin(th)*33.f;
+        a.emplace_back(px,py,center.z+7.f);
+        b.emplace_back(px,py,center.z+78.f);
+        a.emplace_back(px,py,center.z+78.f);
+        b.emplace_back(center.x+std::cos(tn)*33.f,
+                       center.y+std::sin(tn)*33.f,center.z+78.f);
+    }
+    ZM_DrawColoredFX(a,b,"105 220 255",Color(105,220,255),2.2f,
+                     std::min(6.f,std::max(.2f,duration)));
+}
+static void ZM_DrawNapalmImpact(const Vector& origin)
+{
+    if(!g_cvarZMNapalmFX.Get())return;
+    constexpr float tau=6.2831853f;
+    std::vector<Vector> a,b;
+    for(int i=0;i<12;i++)
+    {
+        const float th=tau*static_cast<float>(i)/12.f;
+        const float reach=48.f+(i%3)*10.f;
+        a.emplace_back(origin.x,origin.y,origin.z-15.f);
+        b.emplace_back(origin.x+std::cos(th)*reach,
+                       origin.y+std::sin(th)*reach,origin.z+(i%4)*23.f);
+    }
+    ZM_DrawColoredFX(a,b,"255 125 45",Color(255,125,45),2.5f,0.48f);
+}
+
 void ZM_CheckFrozenPlayers()
 {
 	if (!g_cvarZMFreezeGrenades.Get() || g_cvarZMFreezeTime.Get() < 1 || g_cvarZMFreezeRadius.Get() < 1)
@@ -1528,27 +1651,28 @@ void ZM_FreezePlayer(ZEPlayer* pPlayer, CCSPlayerController* pController, bool f
 
 	if (freeze)
 	{
-		velocity.x = -999999;
-		velocity.y = -999999;
-		velocity.z = -999999;
+        velocity.x = 0.f;
+        velocity.y = 0.f;
+        velocity.z = 0.f;
 
 		pPawn->SetAbsVelocity(velocity);
 		pPawn->m_vecAbsVelocity() = velocity;
 		pPawn->m_flFriction(999999.0f);
 		pPawn->SetMoveType(MoveType_t::MOVETYPE_NONE);
-		pPawn->m_bTakesDamage(false);
+        // Never grant zombies invulnerability during a Frost effect.
+        // Existing class armor and actual bullet damage are preserved.
 	}
 	else
 	{
-		velocity.x = 1;
-		velocity.y = 1;
-		velocity.z = 1;
+        velocity.x = 0.f;
+        velocity.y = 0.f;
+        velocity.z = 0.f;
 
 		pPawn->SetAbsVelocity(velocity);
 		pPawn->m_vecAbsVelocity() = velocity;
 		pPawn->m_flFriction(1.0f);
 		pPawn->SetMoveType(MoveType_t::MOVETYPE_WALK);
-		pPawn->m_bTakesDamage(true);
+        // Do not override the victim's normal spawn or class damage state.
 	}
 }
 
@@ -1564,6 +1688,8 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 
 	Vector vec(x, y, z);
 	SphereEntity sphereEntity(vec, g_cvarZMFreezeRadius.Get());
+    ZM_DrawFrostBurst(vec,static_cast<float>(g_cvarZMFreezeRadius.Get()));
+    if(g_cvarZMFrostAudio.Get())ZM_UserAudioAll("zmms.fx.frost.burst");
 
 	if (g_cvarZMFreezeLaser.Get())
 		ZM_DrawLaserBetween(sphereEntity.CircleInnerPoints(), sphereEntity.CircleOuterPoints(), g_cvarZMFreezeTime.Get());
@@ -1590,19 +1716,30 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 			continue;
 
 		auto origin = pPawn->GetAbsOrigin();
-		if (sphereEntity.CollidesWithPoint(origin))
-		{
-			pPlayer->SetFrozen(true);
-
-			CTimer::Create(g_cvarZMFreezeTime.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [pPlayer, pController]() {
-				if (pPlayer && pController)
-				{
-					pPlayer->SetFrozen(false);
-					ZM_FreezePlayer(pPlayer, pController, false);
-				}
-				return -1.0f;
-			});
-		}
+        if(sphereEntity.CollidesWithPoint(origin))
+        {
+            const int slot=pController->GetPlayerSlot();
+            if(slot<0 || slot>=MAX_PLAYERS)continue;
+            pPlayer->SetFrozen(true);
+            ZM_FreezePlayer(pPlayer,pController,true);
+            ZM_DrawFrozenZombieFX(Vector(origin.x,origin.y,origin.z),
+                                  g_cvarZMFreezeTime.Get());
+            // Repeated freezes refresh the duration without an older timer
+            // prematurely unfreezing a later grenade's target.
+            const int epoch=++g_ZMFrostEpoch[slot];
+            const CHandle<CCSPlayerController> target=pController->GetHandle();
+            CTimer::Create(g_cvarZMFreezeTime.Get(),TIMERFLAG_MAP|TIMERFLAG_ROUND,[target,slot,epoch](){
+                auto* current=target.Get();
+                if(!current || !current->IsConnected() || slot<0 || slot>=MAX_PLAYERS ||
+                   g_ZMFrostEpoch[slot]!=epoch || current->m_iTeamNum()!=CS_TEAM_T)return -1.f;
+                if(auto* player=current->GetZEPlayer())
+                {
+                    player->SetFrozen(false);
+                    ZM_FreezePlayer(player,current,false);
+                }
+                return -1.f;
+            });
+        }
 
 	}
 }
