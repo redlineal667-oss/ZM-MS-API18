@@ -124,6 +124,24 @@ static int g_ZMFrostEpoch[MAX_PLAYERS]{};
 static float g_ZMNapalmVisualAt[MAX_PLAYERS]{};
 static float g_ZMNapalmLastAudioAt = -100.f;
 static void ZM_DrawNapalmImpact(const Vector& origin);
+// V5.9: new human grenade effects and menu choices.
+CConVar<bool> g_cvarZMShockGrenades("zmms_shock_grenades",FCVAR_NONE,
+    "Apply electric slowdown to zombies hit by human HE grenades",true);
+CConVar<float> g_cvarZMShockRadius("zmms_shock_radius",FCVAR_NONE,
+    "Shock effect radius",235.f,true,60.f,true,600.f);
+CConVar<float> g_cvarZMShockDuration("zmms_shock_duration",FCVAR_NONE,
+    "Shock slowdown duration",2.4f,true,.5f,true,6.f);
+CConVar<bool> g_cvarZMToxicSmoke("zmms_toxic_smoke",FCVAR_NONE,
+    "Enable toxic smoke grenade cloud on ZM.MS",true);
+CConVar<float> g_cvarZMToxicRadius("zmms_toxic_radius",FCVAR_NONE,
+    "Toxic cloud effect radius",230.f,true,60.f,true,550.f);
+CConVar<int> g_cvarZMToxicDamage("zmms_toxic_damage_tick",FCVAR_NONE,
+    "Nonlethal zombie-only toxic smoke damage per second",55,true,0,true,180);
+static bool g_ZMShockBought[MAX_PLAYERS]{};
+static bool g_ZMToxicBought[MAX_PLAYERS]{};
+static float g_ZMSlowBase[MAX_PLAYERS]{};
+static float g_ZMSlowUntil[MAX_PLAYERS]{};
+static int g_ZMSlowEpoch[MAX_PLAYERS]{};
 CConVar<bool> g_cvarZMInfectCountdown("zm_infect_countdown", FCVAR_NONE, "Show a center-screen initial infection countdown once per second without chat spam.", true);
 CConVar<bool> g_cvarZMNightfallWorkshop("zmms_workshop_menu", FCVAR_NONE, "Enable native ZM.MS NIGHTFALL Panorama when the Workshop addon is mounted", false);
 CConVar<bool> g_cvarZMBlockRadios("zmms_block_radio_commands", FCVAR_NONE, "Block player radio messages while preserving player pings", true);
@@ -976,6 +994,16 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 	}
 	else
 	{
+        // Prevent all human-thrown HE/fire damage to human teammates/self.
+        if (pAttackerPawn->m_iTeamNum()==CS_TEAM_CT &&
+            pVictimPawn->m_iTeamNum()==CS_TEAM_CT)
+        {
+            CEntityInstance* inflictor=pInfo->m_hInflictor.Get();
+            const char* cls=inflictor?inflictor->GetClassname():"";
+            if(V_strncmp(cls,"hegrenade",9)==0 ||
+               V_strncmp(cls,"inferno",7)==0 ||
+               V_strncmp(cls,"molotov",7)==0)return true;
+        }
 		if (g_cvarZMGroanChance.Get() && pVictimPawn->m_iTeamNum() == CS_TEAM_T && (rand() % g_cvarZMGroanChance.Get()) == 1)
 			pVictimPawn->EmitSound("zr.amb.zombie_pain");
 
@@ -988,7 +1016,7 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 			bool bGrenade = V_strncmp(pszInflictorClass, "hegrenade", 9) == 0;
 			bool bInferno = V_strncmp(pszInflictorClass, "inferno", 7) == 0;
 
-			if (g_cvarZMNapalmGrenades.Get() && bGrenade)
+			if (g_cvarZMNapalmGrenades.Get() && bGrenade && !g_cvarZMShockGrenades.Get())
 			{
 				// Scale burn duration by damage, so nades from farther away burn zombies for less time
 				float flDuration = (pInfo->m_flDamage / g_cvarZMNapalmFullDamage.Get()) * g_cvarZMNapalmDuration.Get();
@@ -1769,6 +1797,11 @@ static void ZM_NightfallOnClientJoin(int slot)
     g_ZMAdrenalineActive[slot]=false;
     g_ZMAdrenalineBaseSpeed[slot]=0.f;
     g_ZMAdrenalineExpires[slot]=0.f;
+    g_ZMShockBought[slot]=false;
+    g_ZMToxicBought[slot]=false;
+    g_ZMSlowBase[slot]=0.f;
+    g_ZMSlowUntil[slot]=0.f;
+    ++g_ZMSlowEpoch[slot];
     g_NightfallHitEpoch[slot]++;
     g_NightfallInfectionEpoch[slot]++;
 }
@@ -1782,7 +1815,7 @@ static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
         case EZMMenu::Guns: return 8;
         case EZMMenu::ExtraWeapons: return 8;
         case EZMMenu::Pistols: return 6;
-        case EZMMenu::HumanItems: return 6;
+        case EZMMenu::HumanItems: return 8;
         case EZMMenu::ZombieItems: return 5;
         case EZMMenu::Profile: return 1;
         case EZMMenu::ZombieClasses:
@@ -1829,7 +1862,9 @@ static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController*
         "ADRENALINE SHOT - $15 / 5x PER ROUND",
         "FROST GRENADE - $30",
         "NAPALM GRENADE - $35",
-        "KEVLAR ARMOR - $20"
+        "KEVLAR ARMOR - $20",
+        "SHOCK GRENADE - $40 / 1x PER ROUND",
+        "TOXIC SMOKE - $42 / 1x PER ROUND"
     };
     static const char* zombieItems[]={"FLESH REPAIR +450 - $26","MUTATION +700 - $45","RAGE SPEED - $55","BLOOD RUSH +300 - $20","BONE ARMOR +600 - $36"};
     if(index<0 || index>=ZM_NightfallCount(page,player))return "";
@@ -2110,6 +2145,11 @@ static void ZM_NightfallStartRound()
         g_ZMAdrenalineActive[i]=false;
         g_ZMAdrenalineBaseSpeed[i]=0.f;
         g_ZMAdrenalineExpires[i]=0.f;
+        g_ZMShockBought[i]=false;
+        g_ZMToxicBought[i]=false;
+        g_ZMSlowBase[i]=0.f;
+        g_ZMSlowUntil[i]=0.f;
+        ++g_ZMSlowEpoch[i];
     }
     // A per-round server timer enforces each buyer's own purchased perk.
     CTimer::Create(0.12f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){return ZM_SpecialItemThink();});
@@ -2240,6 +2280,7 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
             ClientPrint(p, HUD_PRINTTALK, " !1 Unlimited Clip $45 1x | !2 No Recoil $45 1x");
             ClientPrint(p, HUD_PRINTTALK, " !3 Adrenaline $15 5x | !4 Frost Grenade $30");
             ClientPrint(p, HUD_PRINTTALK, " !5 Napalm Grenade $35 | !6 Kevlar $20");
+            ClientPrint(p, HUD_PRINTTALK, " !7 Shock HE $40 | !8 Toxic Smoke $42");
             break;
 		case EZMMenu::ZombieItems:
 			ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "ZOMBIE ITEM SHOP | $%d", money);
@@ -2379,12 +2420,14 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
     }
     else
     {
-        const int costs[]={45,45,15,30,35,20};
-        if(num<1 || num>6)return;
+        const int costs[]={45,45,15,30,35,20,40,42};
+        if(num<1 || num>8)return;
         cost=costs[num-1];
         if((num==1 && g_ZMUnlimitedClip[slot]) ||
            (num==2 && g_ZMNoRecoil[slot]) ||
-           (num==3 && g_ZMAdrenalineUsed[slot]>=kZMAdrenalineMaxUses))
+           (num==3 && g_ZMAdrenalineUsed[slot]>=kZMAdrenalineMaxUses) ||
+           (num==7 && g_ZMShockBought[slot]) ||
+           (num==8 && g_ZMToxicBought[slot]))
         {
             ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Item purchase limit reached for this round.");
             ZM_UserAudioOne(p,"zmms.audio.ui.no");
@@ -2428,6 +2471,22 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
         {
             auto* services=pawn->m_pItemServices();
             if(services)success=services->GiveNamedItem("item_kevlar")!=nullptr;
+        }
+        else if(num==7 || num==8)
+        {
+            if((num==7 && !g_cvarZMShockGrenades.Get()) ||
+               (num==8 && !g_cvarZMToxicSmoke.Get()))
+            {
+                ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "This special grenade is disabled.");
+                return;
+            }
+            auto* services=pawn->m_pItemServices();
+            if(services)success=services->GiveNamedItem(num==7?"weapon_hegrenade":"weapon_smokegrenade")!=nullptr;
+            if(success)
+            {
+                if(num==7)g_ZMShockBought[slot]=true;
+                else g_ZMToxicBought[slot]=true;
+            }
         }
     }
     else
