@@ -57,7 +57,7 @@
     "knockback": 5.0
   },
   "smokegrenade": {
-    "enabled": false
+    "enabled": true
   },
   "tagrenade": {
     "enabled": false
