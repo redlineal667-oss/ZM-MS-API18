@@ -1649,6 +1649,134 @@ static void ZM_DrawNapalmImpact(const Vector& origin)
     ZM_DrawColoredFX(a,b,"255 125 45",Color(255,125,45),2.5f,0.48f);
 }
 
+
+static void ZM_DrawShockBurst(const Vector& at)
+{
+    if(!g_cvarZMShockGrenades.Get())return;
+    constexpr float tau=6.2831853f;
+    std::vector<Vector> a,b;
+    for(int i=0;i<16;i++)
+    {
+        const float ang=tau*static_cast<float>(i)/16.f;
+        const float radius=55.f+(i%4)*19.f;
+        const Vector midway(at.x+std::cos(ang)*radius*.5f,
+                            at.y+std::sin(ang)*radius*.5f,
+                            at.z+((i%3)-1)*19.f+32.f);
+        a.push_back(Vector(at.x,at.y,at.z+32.f));
+        b.push_back(midway);
+        a.push_back(midway);
+        b.push_back(Vector(at.x+std::cos(ang)*radius,
+                           at.y+std::sin(ang)*radius,
+                           at.z+16.f+(i%4)*20.f));
+    }
+    ZM_DrawColoredFX(a,b,"175 135 255",Color(175,135,255),2.5f,.45f);
+}
+static void ZM_DrawToxicBurst(const Vector& at)
+{
+    if(!g_cvarZMToxicSmoke.Get())return;
+    constexpr float tau=6.2831853f;
+    std::vector<Vector> a,b;
+    for(int i=0;i<12;i++)
+    {
+        const float first=tau*static_cast<float>(i)/12.f;
+        const float second=tau*static_cast<float>(i+1)/12.f;
+        const float radius=std::min(400.f,g_cvarZMToxicRadius.Get());
+        a.push_back(Vector(at.x+std::cos(first)*radius,
+                           at.y+std::sin(first)*radius,at.z+8.f));
+        b.push_back(Vector(at.x+std::cos(second)*radius,
+                           at.y+std::sin(second)*radius,at.z+8.f));
+        a.push_back(Vector(at.x+std::cos(first)*radius,
+                           at.y+std::sin(first)*radius,at.z+8.f));
+        b.push_back(Vector(at.x+std::cos(first)*radius*.65f,
+                           at.y+std::sin(first)*radius*.65f,at.z+65.f));
+    }
+    ZM_DrawColoredFX(a,b,"90 230 130",Color(90,230,130),2.4f,.92f);
+}
+static void ZM_ApplyZombieSlow(CCSPlayerController* target,float multiplier,float seconds)
+{
+    if(!target || !target->IsConnected() || !target->IsAlive() ||
+       target->m_iTeamNum()!=CS_TEAM_T)return;
+    const int slot=target->GetPlayerSlot();
+    if(slot<0 || slot>=MAX_PLAYERS)return;
+    auto* player=target->GetZEPlayer();
+    if(!player)return;
+    if(g_ZMSlowUntil[slot]<=g_flUniversalTime || g_ZMSlowBase[slot]<=0.f)
+        g_ZMSlowBase[slot]=std::max(.1f,player->GetMaxSpeed());
+    const float end=g_flUniversalTime+std::max(.5f,seconds);
+    g_ZMSlowUntil[slot]=std::max(g_ZMSlowUntil[slot],end);
+    player->SetMaxSpeed(std::min(player->GetMaxSpeed(),
+                               std::max(.25f,g_ZMSlowBase[slot]*multiplier)));
+    const int epoch=++g_ZMSlowEpoch[slot];
+    const CHandle<CCSPlayerController> handle=target->GetHandle();
+    CTimer::Create(std::max(.5f,g_ZMSlowUntil[slot]-g_flUniversalTime),
+                   TIMERFLAG_MAP|TIMERFLAG_ROUND,[handle,slot,epoch](){
+        if(slot<0 || slot>=MAX_PLAYERS || g_ZMSlowEpoch[slot]!=epoch)return -1.f;
+        auto* current=handle.Get();
+        if(current && current->IsConnected() && current->IsAlive() &&
+           current->m_iTeamNum()==CS_TEAM_T)
+        {
+            if(auto* ze=current->GetZEPlayer())
+                ze->SetMaxSpeed(std::max(.1f,g_ZMSlowBase[slot]));
+        }
+        g_ZMSlowBase[slot]=0.f;
+        g_ZMSlowUntil[slot]=0.f;
+        return -1.f;
+    });
+}
+void ZM_ShockGrenadeDetonated(IGameEvent* e)
+{
+    if(!g_cvarZMEnable.Get() || !g_cvarZMShockGrenades.Get() ||
+       !e || !GetGlobals())return;
+    auto* thrower=e->GetPlayerController("userid");
+    if(!thrower || !thrower->IsConnected() || thrower->m_iTeamNum()!=CS_TEAM_CT)return;
+    const Vector origin(e->GetFloat("x"),e->GetFloat("y"),e->GetFloat("z"));
+    ZM_DrawShockBurst(origin);
+    ZM_UserAudioAll("zmms.fx.shock.pulse");
+    SphereEntity zone(origin,g_cvarZMShockRadius.Get());
+    for(int i=0;i<GetGlobals()->maxClients;i++)
+    {
+        auto* victim=CCSPlayerController::FromSlot(i);
+        if(!victim || !victim->IsConnected() || !victim->IsAlive() ||
+           victim->m_iTeamNum()!=CS_TEAM_T || !victim->GetPawn())continue;
+        if(!zone.CollidesWithPoint(victim->GetPawn()->GetAbsOrigin()))continue;
+        ZM_ApplyZombieSlow(victim,.52f,g_cvarZMShockDuration.Get());
+    }
+}
+void ZM_ToxicSmokeDetonated(IGameEvent* e)
+{
+    if(!g_cvarZMEnable.Get() || !g_cvarZMToxicSmoke.Get() ||
+       !e || !GetGlobals())return;
+    auto* thrower=e->GetPlayerController("userid");
+    if(!thrower || !thrower->IsConnected() || thrower->m_iTeamNum()!=CS_TEAM_CT)return;
+    const Vector origin(e->GetFloat("x"),e->GetFloat("y"),e->GetFloat("z"));
+    ZM_DrawToxicBurst(origin);
+    ZM_UserAudioAll("zmms.fx.toxic.hiss");
+    // All human-thrown smoke grenades on this ZM.MS server become toxic.
+    // Normal smoke is still visible; this adds game-server-owned debuffs.
+    CTimer::Create(.15f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[origin,step=0]() mutable {
+        if(!g_cvarZMEnable.Get() || !g_cvarZMToxicSmoke.Get() ||
+           g_ZMRoundState==EZMRoundState::ROUND_END || !GetGlobals() || step++>=7)
+            return -1.f;
+        SphereEntity zone(origin,g_cvarZMToxicRadius.Get());
+        for(int i=0;i<GetGlobals()->maxClients;i++)
+        {
+            auto* zombie=CCSPlayerController::FromSlot(i);
+            if(!zombie || !zombie->IsConnected() || !zombie->IsAlive() ||
+               zombie->m_iTeamNum()!=CS_TEAM_T || !zombie->GetPawn())continue;
+            if(!zone.CollidesWithPoint(zombie->GetPawn()->GetAbsOrigin()))continue;
+            ZM_ApplyZombieSlow(zombie,.77f,1.3f);
+            auto* pawn=zombie->GetPlayerPawn();
+            if(pawn && g_cvarZMToxicDamage.Get()>0)
+            {
+                const int hp=static_cast<int>(pawn->m_iHealth());
+                if(hp>1) pawn->m_iHealth=std::max(1,hp-g_cvarZMToxicDamage.Get());
+            }
+        }
+        if(step==4)ZM_DrawToxicBurst(origin);
+        return 1.f;
+    });
+}
+
 void ZM_CheckFrozenPlayers()
 {
 	if (!g_cvarZMFreezeGrenades.Get() || g_cvarZMFreezeTime.Get() < 1 || g_cvarZMFreezeRadius.Get() < 1)
