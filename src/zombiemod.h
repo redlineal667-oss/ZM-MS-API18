@@ -74,6 +74,8 @@ bool ZM_CheckTeamWinConditions(int iTeamNum);
 void ZM_CCSPlayer_WeaponServices_EquipWeapon(CCSPlayer_WeaponServices* pWeaponServices, CBasePlayerWeapon* pWeapon);
 void ZM_PostEventAbstract_SosStartSoundEvent(const uint64* pClients, CNetMessagePB<CMsgSosStartSoundEvent>* pMsg);
 void ZM_DecoyExploded(IGameEvent* pEvent);
+void ZM_ShockGrenadeDetonated(IGameEvent* e);
+void ZM_ToxicSmokeDetonated(IGameEvent* e);
 void ZM_CheckFrozenPlayers();
 void ZM_FreezePlayer(ZEPlayer* pPlayer, CCSPlayerController* pController, bool freeze);
 
