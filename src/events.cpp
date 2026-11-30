@@ -279,3 +279,11 @@ GAME_EVENT_F(decoy_started)
     if (g_cvarZMEnable.Get())
         ZM_DecoyExploded(pEvent);
 }
+GAME_EVENT_F(hegrenade_detonate)
+{
+    if(g_cvarZMEnable.Get())ZM_ShockGrenadeDetonated(pEvent);
+}
+GAME_EVENT_F(smokegrenade_detonate)
+{
+    if(g_cvarZMEnable.Get())ZM_ToxicSmokeDetonated(pEvent);
+}
