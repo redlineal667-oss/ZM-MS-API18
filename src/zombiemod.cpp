@@ -1708,7 +1708,7 @@ static void ZM_ApplyZombieSlow(CCSPlayerController* target,float multiplier,floa
                                std::max(.25f,g_ZMSlowBase[slot]*multiplier)));
     const int epoch=++g_ZMSlowEpoch[slot];
     const CHandle<CCSPlayerController> handle=target->GetHandle();
-    CTimer::Create(std::max(.5f,g_ZMSlowUntil[slot]-g_flUniversalTime),
+    CTimer::Create(std::max(.5f,static_cast<float>(g_ZMSlowUntil[slot]-g_flUniversalTime)),
                    TIMERFLAG_MAP|TIMERFLAG_ROUND,[handle,slot,epoch](){
         if(slot<0 || slot>=MAX_PLAYERS || g_ZMSlowEpoch[slot]!=epoch)return -1.f;
         auto* current=handle.Get();
@@ -1727,7 +1727,7 @@ void ZM_ShockGrenadeDetonated(IGameEvent* e)
 {
     if(!g_cvarZMEnable.Get() || !g_cvarZMShockGrenades.Get() ||
        !e || !GetGlobals())return;
-    auto* thrower=e->GetPlayerController("userid");
+    auto* thrower=static_cast<CCSPlayerController*>(e->GetPlayerController("userid"));
     if(!thrower || !thrower->IsConnected() || thrower->m_iTeamNum()!=CS_TEAM_CT)return;
     const Vector origin(e->GetFloat("x"),e->GetFloat("y"),e->GetFloat("z"));
     ZM_DrawShockBurst(origin);
@@ -1746,7 +1746,7 @@ void ZM_ToxicSmokeDetonated(IGameEvent* e)
 {
     if(!g_cvarZMEnable.Get() || !g_cvarZMToxicSmoke.Get() ||
        !e || !GetGlobals())return;
-    auto* thrower=e->GetPlayerController("userid");
+    auto* thrower=static_cast<CCSPlayerController*>(e->GetPlayerController("userid"));
     if(!thrower || !thrower->IsConnected() || thrower->m_iTeamNum()!=CS_TEAM_CT)return;
     const Vector origin(e->GetFloat("x"),e->GetFloat("y"),e->GetFloat("z"));
     ZM_DrawToxicBurst(origin);
