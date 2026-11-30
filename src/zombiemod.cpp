@@ -2050,6 +2050,8 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
     const int pages=std::max(1,(count+kNightfallPageSize-1)/kNightfallPageSize);
     const int current=std::clamp(g_NightfallPage[slot],0,pages-1);
     g_NightfallPage[slot]=current;
+    // The Workshop reuses six click targets; set submenu page for correct item icons.
+    ui->SetHasClass("MenuRoot","subpage-two",current>0,p);
     ui->SetDialogVariableString("PageTitle","pageTitle",ZM_NightfallTitle(page),p);
     ui->SetDialogVariableString("PageIndicator","pageIndicator",
         "PAGE "+std::to_string(current+1)+" / "+std::to_string(pages),p);
