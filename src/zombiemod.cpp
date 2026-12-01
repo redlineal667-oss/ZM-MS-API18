@@ -1827,6 +1827,23 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 // The selected team is rechecked for every purchase, not just when opening.
 enum class EZMMenu { Closed, Human, Zombie, GunCategories, Guns, ExtraWeapons, Pistols, HumanItems, ZombieItems, ZombieClasses, Profile };
 static constexpr int kNightfallPageSize = 6;
+static bool ZM_IsMenuZombieClass(const std::shared_ptr<ZRClass>& cls)
+{
+    if (!cls || !cls->bEnabled) return false;
+    const char* name = cls->szClassName.c_str();
+    return V_stricmp(name, "MotherZombie") && V_stricmp(name, "DemonSpecial") &&
+           V_stricmp(name, "NemesisSpecial") && V_stricmp(name, "GhoulSpecial");
+}
+static std::string ZM_LabelZombieClass(const std::shared_ptr<ZRClass>& cls, CCSPlayerController* p)
+{
+    std::string label = cls->szClassName;
+    if (label == "SuperDemonVIP") label = "[VIP] SUPERDEMON";
+    else if (label == "SuperDemonAdmin") label = "[ADMIN] SUPERDEMON II";
+    else if (label == "SuperDemonBoss") label = "[BOSS] SUPERDEMON III";
+    if (p && !cls->IsApplicableTo(p)) label += " (LOCKED)";
+    return label;
+}
+
 static EZMMenu g_ZMMenu[MAX_PLAYERS] = {};
 static CHandle<CCSCustomHudLayout> g_hNightfallLayout;
 static int g_NightfallPage[MAX_PLAYERS] = {};
@@ -1865,13 +1882,11 @@ static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
         case EZMMenu::Profile: return 1;
         case EZMMenu::ZombieClasses:
         {
-            if(!player)return 7;
             std::vector<std::shared_ptr<ZRClass>> choices;
-            g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,choices,player);
+            g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,choices,nullptr);
             int count=0;
-            for(const auto& cls:choices)
-                if(cls && cls->bEnabled && V_stricmp(cls->szClassName.c_str(),"MotherZombie"))count++;
-            return std::min(8,count);
+            for(const auto& cls:choices) if(ZM_IsMenuZombieClass(cls)) count++;
+            return count;
         }
         default:return 0;
     }
@@ -1925,15 +1940,15 @@ static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController*
         case EZMMenu::ZombieClasses:
         {
             std::vector<std::shared_ptr<ZRClass>> choices;
-            g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,choices,player);
+            g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,choices,nullptr);
             int position=0;
             for(const auto& cls:choices)
-                if(cls && cls->bEnabled && V_stricmp(cls->szClassName.c_str(),"MotherZombie"))
+                if(ZM_IsMenuZombieClass(cls))
                     if(position++==index)
-                        return cls->szClassName+"  /  "+std::to_string(cls->iHealth)+" HP";
+                        return ZM_LabelZombieClass(cls,player)+" / "+std::to_string(cls->iHealth)+" HP";
             return "";
         }
-        default:return "";
+                default:return "";
     }
 }
 static void ZM_NightfallPlayMenuSound(CCSPlayerController* p,bool select=false)
@@ -2537,21 +2552,26 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
 }
 static void ZM_ChooseZombieClass(CCSPlayerController* p,int num)
 {
-	if (!ZM_Valid(p)) return;
-	std::vector<std::shared_ptr<ZRClass>> classes;
-	g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,classes,p);
-	int index=0;
-	for (auto& cls:classes)
-	{
-		if (!cls || !cls->bEnabled || !V_stricmp(cls->szClassName.c_str(),"MotherZombie")) continue;
-		if (++index==num && num<=8)
-		{
-			g_pUserPreferencesSystem->SetPreference(p->GetPlayerSlot(),ZOMBIE_CLASS_KEY_NAME,cls->szClassName.c_str());
-			ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Selected \x04%s\x01 for your next infection.",cls->szClassName.c_str());
-			return;
-		}
-	}
-	ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Invalid class number.");
+    if (!ZM_Valid(p)) return;
+    std::vector<std::shared_ptr<ZRClass>> classes;
+    g_pZRPlayerClassManager->GetZRClassList(CS_TEAM_T,classes,nullptr);
+    int index=0;
+    for (auto& cls:classes)
+    {
+        if (!ZM_IsMenuZombieClass(cls)) continue;
+        if (++index == num)
+        {
+            if (!cls->IsApplicableTo(p))
+            {
+                ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "This [VIP], [ADMIN] or [BOSS] class is locked.");
+                return;
+            }
+            g_pUserPreferencesSystem->SetPreference(p->GetPlayerSlot(),ZOMBIE_CLASS_KEY_NAME,cls->szClassName.c_str());
+            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Selected %s for your next infection.",cls->szClassName.c_str());
+            return;
+        }
+    }
+    ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Invalid zombie class number.");
 }
 static void ZM_Select(CCSPlayerController* p,int num)
 {
