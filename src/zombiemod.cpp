@@ -418,7 +418,8 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
 void ZM_OnPlayerSpawn(CCSPlayerController* pController)
 {
 	// delay infection a bit
-	bool bInfect = g_ZMRoundState == EZMRoundState::POST_INFECTION;
+	bool bInfect = g_ZMRoundState == EZMRoundState::POST_INFECTION &&
+		g_ZMSpecialRound != ZMSpecialRound::DEMON && g_ZMSpecialRound != ZMSpecialRound::NEMESIS;
 
 	// We're infecting this guy with a delay, disable all damage as they have 100 hp until then
 	// also set team immediately in case the spawn teleport is team filtered
