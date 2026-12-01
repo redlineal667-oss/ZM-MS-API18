@@ -297,6 +297,8 @@ bool ZRClass::IsApplicableTo(CCSPlayerController* pController)
 	if (!pPlayer) return false;
 	// Role gates also apply to manually entered or saved class preferences.
 	const bool boss = pPlayer->IsAdminFlagSet(ADMFLAG_ROOT);
+	if (!V_stricmp(szClassName.c_str(), "HumanAdmin")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
+	if (!V_stricmp(szClassName.c_str(), "HumanVIP")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
 	if (!V_stricmp(szClassName.c_str(), "SuperDemonBoss")) return boss;
 	if (!V_stricmp(szClassName.c_str(), "SuperDemonAdmin")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
 	if (!V_stricmp(szClassName.c_str(), "SuperDemonVIP")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
