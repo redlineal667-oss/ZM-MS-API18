@@ -59,6 +59,7 @@ void ZM_EndRound(int iTeamNum);
 void ZM_FinishRound(int iTeamNum);
 static void ZM_NightfallZombieHit(CCSPlayerController* attacker, CCSPlayerPawn* victim, int damage);
 void ZM_SetupCTeams();
+void ZM_ResetHumanModelCache();
 bool ZM_IsTeamAlive(int iTeamNum);
 
 EZMRoundState g_ZMRoundState = EZMRoundState::ROUND_START;
@@ -66,6 +67,16 @@ static bool g_bRespawnEnabled = true;
 static CHandle<CBaseEntity> g_hRespawnToggler;
 static CHandle<CTeam> g_hTeamCT;
 static CHandle<CTeam> g_hTeamT;
+
+// NIGHTFALL V6 special infection rounds. Engine owns damage and win conditions.
+enum class ZMSpecialRound { NONE, DEMON, NEMESIS, GHOUL };
+static ZMSpecialRound g_ZMSpecialRound = ZMSpecialRound::NONE;
+static CHandle<CCSPlayerController> g_ZMSpecialController;
+CConVar<bool> g_cvarZMSpecialRounds("zmms_special_rounds", FCVAR_NONE, "Enable Demon, Nemesis and Ghoul rounds", true);
+CConVar<int> g_cvarZMSpecialChance("zmms_special_chance", FCVAR_NONE, "Chance of a special infection round in percent", 12, true, 0, true, 100);
+CConVar<int> g_cvarZMSpecialMinPlayers("zmms_special_min_players", FCVAR_NONE, "Minimum living human candidates for special rounds", 6, true, 2, true, 64);
+CConVar<int> g_cvarZMMotherBonusHP("zmms_mother_bonus_hp", FCVAR_NONE, "Extra HP for the primary mother using their preferred zombie class", 1000, true, 0, true, 10000);
+
 
 extern CZRPlayerClassManager* g_pZRPlayerClassManager;
 extern ZRWeaponConfig* g_pZRWeaponConfig;
@@ -209,6 +220,9 @@ void ZM_Precache(IEntityResourceManifest* pResourceManifest)
 
 void ZM_OnLevelInit()
 {
+	ZM_ResetHumanModelCache();
+	g_ZMSpecialRound = ZMSpecialRound::NONE;
+	g_ZMSpecialController = CHandle<CCSPlayerController>();
 	g_ZMRoundState = EZMRoundState::ROUND_START;
 	g_cvarEnableCommands.Set(true); // Enable ZM.MS menu commands
 
@@ -348,6 +362,8 @@ void ZM_SetupCTeams()
 static void ZM_NightfallStartRound();
 void ZM_OnRoundStart(IGameEvent* pEvent)
 {
+	g_ZMSpecialRound = ZMSpecialRound::NONE;
+	g_ZMSpecialController = CHandle<CCSPlayerController>();
 	ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
     ZM_UserAudioAll("zmms.audio.round.start");
@@ -637,6 +653,8 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
 		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
 		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
+		// Infected humans count as one earned frag on the CS2 scoreboard.
+		pAttackerController->AddScore(1);
 		// Infection rewards are silent; the victim receives the infection HUD instead.
 	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
@@ -723,11 +741,13 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 
 	pVictimPawn->EmitSound("zr.amb.scream");
 
-	std::shared_ptr<ZRZombieClass> pClass = bPrimaryMother ? g_pZRPlayerClassManager->GetZombieClass("MotherZombie") : nullptr;
-	if (pClass)
-		g_pZRPlayerClassManager->ApplyZombieClass(pClass, pVictimPawn);
-	else
-		g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
+	// Mother uses the actual player-selected zombie model/attributes.
+	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
+	if (bPrimaryMother && g_cvarZMMotherBonusHP.Get() > 0)
+	{
+		pVictimPawn->m_iMaxHealth = pVictimPawn->m_iMaxHealth() + g_cvarZMMotherBonusHP.Get();
+		pVictimPawn->m_iHealth = pVictimPawn->m_iMaxHealth();
+	}
 
 	ZM_InfectShake(pVictimController);
 
@@ -798,6 +818,55 @@ void ZM_InitialInfection()
 		return;
 	}
 
+	// Roll one special round before classic 1/2/3 mother selection.
+	// These class entries are hidden from manual player selection.
+	if (g_cvarZMSpecialRounds.Get() &&
+	    aliveCandidates >= g_cvarZMSpecialMinPlayers.Get() &&
+	    (rand() % 100) < g_cvarZMSpecialChance.Get())
+	{
+		const int roll = rand() % 3;
+		const char* specialClass = roll == 0 ? "DemonSpecial" :
+			(roll == 1 ? "NemesisSpecial" : "GhoulSpecial");
+		auto special = g_pZRPlayerClassManager->GetZombieClass(specialClass);
+		if (special && special->bEnabled)
+		{
+			auto* chosen = vecCandidateControllers[rand() % aliveCandidates];
+			ZM_InfectMotherZombie(chosen, spawns, false);
+			auto* pawn = chosen->GetPlayerPawn();
+			if (pawn)
+			{
+				g_pZRPlayerClassManager->ApplyZombieClass(special, pawn);
+				g_ZMSpecialController = chosen->GetHandle();
+				g_ZMSpecialRound = roll == 0 ? ZMSpecialRound::DEMON :
+					(roll == 1 ? ZMSpecialRound::NEMESIS : ZMSpecialRound::GHOUL);
+				if (roll != 2) g_bRespawnEnabled = false;
+				if (roll == 0)
+				{
+					if (auto* ze = chosen->GetZEPlayer())
+						ze->StartGlow(Color(255, 35, 35, 255), 0);
+					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "DEMON IS UNLEASHED! Survive the Marauder.");
+					SendHudMessageAll(1, EHudPriority::InfectionCountdown,
+						"<span color='#FF4040'>DEMON IS UNLEASHED</span>");
+				}
+				else if (roll == 1)
+				{
+					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "NEMESIS IS UNLEASHED! It kills instead of infecting.");
+					SendHudMessageAll(1, EHudPriority::InfectionCountdown,
+						"<span color='#FF8080'>NEMESIS IS UNLEASHED</span>");
+				}
+				else
+				{
+					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "GHOUL INFECTION! One Ghoul can spread the infection.");
+					SendHudMessageAll(1, EHudPriority::InfectionCountdown,
+						"<span color='#B0E0FF'>GHOUL INFECTION MODE</span>");
+				}
+				g_NightfallInfectionRemaining = 0;
+				g_ZMRoundState = EZMRoundState::POST_INFECTION;
+				ZMMS_StartStatusHud();
+				return;
+			}
+		}
+	}
 	// infect
 	int iFailSafeCounter = 0;
 	while (iMZToInfect > 0)
@@ -944,6 +1013,15 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 		const char* pszAbilityClass = pInfo->m_hAbility.Get() ? pInfo->m_hAbility.Get()->GetClassname() : "";
 		if (pAttackerPawn->m_iTeamNum() == CS_TEAM_T && pVictimPawn->m_iTeamNum() == CS_TEAM_CT && !V_strncmp(pszAbilityClass, "weapon_knife", 12))
 		{
+			// Demon and Nemesis are lethal boss rounds, not infections.
+			if ((g_ZMSpecialRound == ZMSpecialRound::DEMON ||
+			     g_ZMSpecialRound == ZMSpecialRound::NEMESIS) &&
+			    pAttackerController && g_ZMSpecialController.Get() == pAttackerController)
+			{
+				pInfo->m_flDamage = std::max(pInfo->m_flDamage,
+					static_cast<float>(pVictimPawn->m_iHealth() + 2000));
+				return false; // let the game register the actual knife death
+			}
 			char msg[256];
 
 			int times = 1;
