@@ -184,6 +184,12 @@ static int g_NightfallWinnerTeam = CS_TEAM_NONE;
 static int g_NightfallLastStatusTick = -1;
 static float g_NightfallOutbreakUntil = 0.f;
 static float g_NightfallOutbreakShowAt = 0.f;
+// Center-screen infection sequence: orange 10..1, red outbreak, red first zombie.
+static std::string g_NightfallOutbreakLead;
+static std::string g_NightfallOutbreakPlayer;
+static int g_NightfallOutbreakEpoch = 0;
+static constexpr float kNightfallOutbreakLeadSeconds = 2.5f;
+static constexpr float kNightfallOutbreakTotalSeconds = 5.8f;
 static float g_NightfallWinnerUntil = 0.f;
 static bool ZM_NightfallReady();
 static void ZM_NightfallNotifyInfection(CCSPlayerController* p);
@@ -773,6 +779,44 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 	}
 }
 
+// Player names are displayed as plain text in Panorama and escaped for the
+// native HTML HUD fallback. Only trusted server code chooses the messages.
+static std::string ZM_NightfallCleanName(std::string name)
+{
+    if (name.empty()) name = "A PLAYER";
+    for (char& c : name)
+        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    if (name.size() > 48) name.resize(48);
+    return name;
+}
+static void ZM_NightfallAnnounceOutbreak(const char* headline, const char* name, const char* suffix)
+{
+    g_NightfallOutbreakLead = headline ? headline : "INFECTION HAS SPREAD! RUN!";
+    const std::string first = ZM_NightfallCleanName(name ? name : "");
+    g_NightfallOutbreakPlayer = first + " " + (suffix ? suffix : "IS THE FIRST ZOMBIE");
+    g_NightfallOutbreakShowAt = g_flUniversalTime;
+    g_NightfallOutbreakUntil = g_flUniversalTime + kNightfallOutbreakTotalSeconds;
+    g_NightfallInfectionRemaining = 0;
+    g_NightfallLastStatusTick = -1;
+    const int epoch = ++g_NightfallOutbreakEpoch;
+
+    // The Workshop HUD owns the overlay when mounted; do not stack a second
+    // engine survival panel behind it. Without Workshop, use native center HTML.
+    if (ZM_NightfallReady()) return;
+    const std::string safeHeadline = EscapeHTMLSpecialCharacters(g_NightfallOutbreakLead);
+    SendHudMessageAll(3, EHudPriority::InfectionCountdown,
+        "<span color='#FF4555'>%s</span>", safeHeadline.c_str());
+    CTimer::Create(kNightfallOutbreakLeadSeconds, TIMERFLAG_MAP | TIMERFLAG_ROUND, [epoch]() {
+        if (epoch != g_NightfallOutbreakEpoch ||
+            g_ZMRoundState != EZMRoundState::POST_INFECTION)
+            return -1.0f;
+        const std::string safePlayer = EscapeHTMLSpecialCharacters(g_NightfallOutbreakPlayer);
+        SendHudMessageAll(4, EHudPriority::InfectionCountdown,
+            "<span color='#FF4555'>%s</span>", safePlayer.c_str());
+        return -1.0f;
+    });
+}
+
 // make players who've been picked as MZ recently less likely to be picked again
 // store a variable in ZEPlayer, which gets initialized with value 100 if they are picked to be a mother zombie
 // the value represents a % chance of the player being skipped next time they are picked to be a mother zombie
@@ -805,6 +849,7 @@ void ZM_InitialInfection()
 	int iMZToInfect = aliveCandidates >= 18 ? 3 : (aliveCandidates >= 10 ? 2 : 1);
 	iMZToInfect = std::clamp(iMZToInfect, 0, std::max(0, aliveCandidates - 1));
 	int motherCount = 0;
+	std::string firstZombieName;
 	bool vecIsMZ[MAX_PLAYERS] = {false};
 
 	if (vecCandidateControllers.size() < g_cvarZMInfectSpawnMinCountReq.Get())
@@ -857,20 +902,20 @@ void ZM_InitialInfection()
 						}
 					}
 					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "DEMON IS UNLEASHED! Survive the Marauder.");
-					SendHudMessageAll(1, EHudPriority::InfectionCountdown,
-						"<span color='#FF4040'>DEMON IS UNLEASHED</span>");
+					ZM_NightfallAnnounceOutbreak("DEMON IS UNLEASHED! RUN!",
+						chosen->GetPlayerName(), "IS THE DEMON");
 				}
 				else if (roll == 1)
 				{
 					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "NEMESIS IS UNLEASHED! It kills instead of infecting.");
-					SendHudMessageAll(1, EHudPriority::InfectionCountdown,
-						"<span color='#FF8080'>NEMESIS IS UNLEASHED</span>");
+					ZM_NightfallAnnounceOutbreak("NEMESIS IS UNLEASHED! RUN!",
+						chosen->GetPlayerName(), "IS THE NEMESIS");
 				}
 				else
 				{
 					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "GHOUL INFECTION! One Ghoul can spread the infection.");
-					SendHudMessageAll(1, EHudPriority::InfectionCountdown,
-						"<span color='#B0E0FF'>GHOUL INFECTION MODE</span>");
+					ZM_NightfallAnnounceOutbreak("GHOUL INFECTION! RUN!",
+						chosen->GetPlayerName(), "IS THE FIRST GHOUL");
 				}
 				g_NightfallInfectionRemaining = 0;
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
@@ -926,6 +971,8 @@ void ZM_InitialInfection()
 
 			// Never pick the same candidate twice in this outbreak.
 			vecSurvivorControllers.erase(vecSurvivorControllers.begin() + randomindex);
+			if (motherCount == 0)
+				firstZombieName = ZM_NightfallCleanName(pController->GetPlayerName());
 			ZM_InfectMotherZombie(pController, spawns, motherCount++ == 0);
 			pPlayer->SetImmunity(100);
 			vecIsMZ[pPlayer->GetPlayerSlot().Get()] = true;
@@ -948,14 +995,12 @@ void ZM_InitialInfection()
 	if (g_cvarZMRespawnDelay.Get() < 0.0f)
 		g_bRespawnEnabled = false;
 
-	// The last countdown frame expires naturally; no duplicate chat announcement.
+	// Announce the actual first infected player, not a generic Mother Zombie skin.
 	g_NightfallInfectionRemaining = 0;
-	g_NightfallOutbreakShowAt = g_flUniversalTime + 1.0f;
-	g_NightfallOutbreakUntil = g_flUniversalTime + 4.0f;
-	g_NightfallLastStatusTick = -1;
-	if (!ZM_NightfallReady())
-		SendHudMessageAll(1, EHudPriority::InfectionCountdown, "<span color='#FF8A50'>INFECTION STARTED</span>");
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
+	if (motherCount > 0)
+		ZM_NightfallAnnounceOutbreak("INFECTION HAS SPREAD! RUN!",
+			firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
     // Play eight-second segments of the supplied 3-minute fight track.
     // Round-scoped timers stop re-triggering on round end or map change.
     if(g_cvarZMUserFightMusic.Get() && g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
@@ -1000,9 +1045,9 @@ void ZM_StartInitialCountdown()
 
 		if (g_cvarZMInfectCountdown.Get() && !ZM_NightfallReady() && g_iInfectionCountDown <= 60)
 		{
-			// Single short HUD update per second; never stack white panels.
+			// Match the clean orange center text shown in the reference video.
 			SendHudMessageAll(1, EHudPriority::InfectionCountdown,
-				"<span color='#FF9B4A'>INFECTION IN %is</span>", g_iInfectionCountDown);
+				"<span color='#FF8000'>INFECTION IN %is</span>", g_iInfectionCountDown);
 		}
 		(*iSecondsElapsed)++;
 
@@ -2103,7 +2148,8 @@ static void ZM_NightfallPushHud()
         if(p->m_iTeamNum()==CS_TEAM_CT) humans++;
         else if(p->m_iTeamNum()==CS_TEAM_T) zombies++;
     }
-    const bool countdown=g_ZMRoundState==EZMRoundState::ROUND_START && g_NightfallInfectionRemaining>0;
+    const bool countdown=g_cvarZMInfectCountdown.Get() &&
+        g_ZMRoundState==EZMRoundState::ROUND_START && g_NightfallInfectionRemaining>0;
     const bool outbreak=g_ZMRoundState==EZMRoundState::POST_INFECTION && g_flUniversalTime>=g_NightfallOutbreakShowAt && g_flUniversalTime<g_NightfallOutbreakUntil;
     // CS2 default win banner is the sole winner announcement.
     auto* ui=g_hNightfallLayout.Get();
@@ -2128,7 +2174,10 @@ static void ZM_NightfallPushHud()
         ui->SetHasClass("CompactCountdownRoot","humans-win",false,player);
         if(shown)
         {
-            const std::string msg=outbreak?"INFECTION HAS STARTED":
+            const bool playerPhase=outbreak &&
+                (g_flUniversalTime-g_NightfallOutbreakShowAt >= kNightfallOutbreakLeadSeconds);
+            const std::string msg=outbreak?
+                (playerPhase ? g_NightfallOutbreakPlayer : g_NightfallOutbreakLead) :
                 "INFECTION IN "+std::to_string(g_NightfallInfectionRemaining)+"s";
             ui->SetDialogVariableString("CompactCountdownText","countdown",msg,player);
         }
@@ -2200,6 +2249,9 @@ static void ZM_NightfallStartRound()
     g_NightfallWinnerUntil=0.f;
     g_NightfallOutbreakUntil=0.f;
     g_NightfallOutbreakShowAt=0.f;
+    g_NightfallOutbreakLead.clear();
+    g_NightfallOutbreakPlayer.clear();
+    ++g_NightfallOutbreakEpoch;
     g_NightfallLastStatusTick=-1;
     for(int i=0;i<MAX_PLAYERS;i++)
     {
