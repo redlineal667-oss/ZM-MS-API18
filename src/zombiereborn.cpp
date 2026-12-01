@@ -41,6 +41,7 @@
 #include "zombiereborn.h"
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 
 #include "tier0/memdbgon.h"
 
@@ -57,6 +58,17 @@ static CHandle<CBaseEntity> g_hRespawnToggler;
 static CHandle<CTeam> g_hTeamCT;
 static CHandle<CTeam> g_hTeamT;
 std::vector<ZEPlayerHandle> g_MotherZombies;
+
+// V6 human appearance is selected once per map per authenticated SteamID.
+// Server authority chooses staff skins; menu/client cannot bypass the checks.
+static std::unordered_map<uint64, std::shared_ptr<ZRModelEntry>> g_ZMHumanMapModels;
+static std::unordered_map<uint64, std::string> g_ZMHumanMapClass;
+void ZM_ResetHumanModelCache()
+{
+    g_ZMHumanMapModels.clear();
+    g_ZMHumanMapClass.clear();
+}
+
 
 CZRPlayerClassManager* g_pZRPlayerClassManager = nullptr;
 ZRWeaponConfig* g_pZRWeaponConfig = nullptr;
@@ -283,6 +295,14 @@ bool ZRClass::IsApplicableTo(CCSPlayerController* pController)
 	if (!V_stricmp(szClassName.c_str(), "MotherZombie")) return false;
 	ZEPlayer* pPlayer = pController->GetZEPlayer();
 	if (!pPlayer) return false;
+	// Role gates also apply to manually entered or saved class preferences.
+	const bool boss = pPlayer->IsAdminFlagSet(ADMFLAG_ROOT);
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonBoss")) return boss;
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonAdmin")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonVIP")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
+	if (!V_stricmp(szClassName.c_str(), "DemonSpecial") ||
+	    !V_stricmp(szClassName.c_str(), "NemesisSpecial") ||
+	    !V_stricmp(szClassName.c_str(), "GhoulSpecial")) return false;
 	if (!pPlayer->IsAdminFlagSet(iAdminFlag)) return false;
 	return true;
 }
@@ -512,6 +532,24 @@ void CZRPlayerClassManager::ApplyBaseClass(std::shared_ptr<ZRClass> pClass, CCSP
 void CZRPlayerClassManager::ApplyBaseClassVisuals(std::shared_ptr<ZRClass> pClass, CCSPlayerPawn* pPawn)
 {
 	std::shared_ptr<ZRModelEntry> pModelEntry = pClass->GetRandomModelEntry();
+	// Retain the chosen human appearance for the whole map.
+	if (pClass->iTeam == CS_TEAM_CT)
+	{
+		auto* ctrl = CCSPlayerController::FromPawn(pPawn);
+		auto* ze = ctrl ? ctrl->GetZEPlayer() : nullptr;
+		if (ze && ze->IsAuthenticated())
+		{
+			const uint64 steam = ze->GetSteamId64();
+			if (steam && g_ZMHumanMapModels.count(steam) &&
+			    g_ZMHumanMapClass[steam] == pClass->szClassName)
+				pModelEntry = g_ZMHumanMapModels[steam];
+			else if (steam)
+			{
+				g_ZMHumanMapModels[steam] = pModelEntry;
+				g_ZMHumanMapClass[steam] = pClass->szClassName;
+			}
+		}
+	}
 	Color clrRender;
 	V_StringToColor(pModelEntry->szColor.c_str(), clrRender);
 
@@ -575,6 +613,23 @@ void CZRPlayerClassManager::ApplyPreferredOrDefaultHumanClass(CCSPlayerPawn* pPa
 	CCSPlayerController* pController = CCSPlayerController::FromPawn(pPawn);
 	if (!pController) return;
 
+	// Admin takes priority over VIP; ROOT/BOSS is treated as an admin.
+	ZEPlayer* ze = pController->GetZEPlayer();
+	if (ze)
+	{
+		const char* staffClass = ze->IsAdminFlagSet(ADMFLAG_ROOT) ||
+			ze->IsAdminFlagSet(ADMFLAG_GENERIC) ? "HumanAdmin" :
+			(ze->IsAdminFlagSet(ADMFLAG_CUSTOM1) ? "HumanVIP" : nullptr);
+		if (staffClass)
+		{
+			auto staff = GetHumanClass(staffClass);
+			if (staff && staff->IsApplicableTo(pController))
+			{
+				ApplyHumanClass(staff, pPawn);
+				return;
+			}
+		}
+	}
 	// Get the human class user preference, or default if no class is set
 	int iSlot = pController->GetPlayerSlot();
 	std::shared_ptr<ZRHumanClass> humanClass = nullptr;
@@ -604,6 +659,23 @@ void CZRPlayerClassManager::ApplyPreferredOrDefaultHumanClassVisuals(CCSPlayerPa
 	CCSPlayerController* pController = CCSPlayerController::FromPawn(pPawn);
 	if (!pController) return;
 
+	// Admin takes priority over VIP; ROOT/BOSS is treated as an admin.
+	ZEPlayer* ze = pController->GetZEPlayer();
+	if (ze)
+	{
+		const char* staffClass = ze->IsAdminFlagSet(ADMFLAG_ROOT) ||
+			ze->IsAdminFlagSet(ADMFLAG_GENERIC) ? "HumanAdmin" :
+			(ze->IsAdminFlagSet(ADMFLAG_CUSTOM1) ? "HumanVIP" : nullptr);
+		if (staffClass)
+		{
+			auto staff = GetHumanClass(staffClass);
+			if (staff && staff->IsApplicableTo(pController))
+			{
+				ApplyBaseClassVisuals(staff, pPawn);
+				return;
+			}
+		}
+	}
 	// Get the human class user preference, or default if no class is set
 	int iSlot = pController->GetPlayerSlot();
 	std::shared_ptr<ZRHumanClass> humanClass = nullptr;
