@@ -1,144 +1,342 @@
 {
-	"Human": {
-		"HumanClass1": {
-			// class behaviour, values will not be inherited from base class
-			"enabled": true,
-			"team_default": true,
-			
-			// player behaviour
-			// all player attributes are required if it doesn't have a base class
-			"health": 100,
-			"models": [
-				// base class model entries can omit color (defaults to "255 255 255") and skins (defaults to [0])
-				{
-					"modelname": "agents/models/ctm_fbi/ctm_fbi.vmdl",
-					"color": "255 255 255",
-					"skins": [ // either int or array of ints work
-						0
-					]
-				}
-			],
-			"scale": 1.0,
-			"speed": 1.0,
-			"gravity": 1.0,
-			"admin_flag": "" // allowed for all players
-		},
-		"HumanClass2": {
-			"enabled": true,
-			"team_default": true,
-			"base": "HumanClass1", // optional. missing keys will be inherited from base class
-			"models": [ // model entry keys will override base class model entry keys only if both have 1 model entry
-				{
-					"modelname": "agents/models/ctm_sas/ctm_sas.vmdl"
-				}
-			],
-			"admin_flag": "b" // Only enabled in !zclass for ADMFLAG_GENERIC
-		},
-		"HumanClass3": {
-			"enabled": false,
-			"team_default": false,
-			"base": "HumanClass1",
-			"models": [ // if base or child class have more than 2 model entries, all keys have to be defined and will override base model entries
-				// model entry applied to the player will be picked randomly
-				{
-					"modelname": "agents/models/s2ze/isaac_clarke/isaac_clarke.vmdl", // A custom model which will be automatically precached, must be loaded onto server/client by some means (e.g. MultiAddonManager)
-					"color": "255 255 255",
-					"skins": [
-						0, 1, 4 // picking skins out of 5 [0-4] available in S2ZE Isaac Clarke model to be applied to the player randomly
-					]
-				},
-				{
-					"modelname": "agents/models/s2ze/isaac_clarke/isaac_clarke.vmdl",
-					"color": "50 50 255",
-					"skins": 3
-				}
-			]
-		}
-	},
-	"Zombie": {
-		"Rotwalker": {
-			"enabled": true,
-			"team_default": true,
-			"health": 4500,
-			"models": [
-				{
-					"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-					"color": "255 100 100",
-					"skins": [
-						0
-					]
-				}
-			],
-			"scale": 1.0,
-			"speed": 1.0,
-			"gravity": 1.0,
-			"knockback": 1.0,
-			"admin_flag": "",
-			"health_regen_count": 250,
-			"health_regen_interval": 5.0
-		},
-        "NightStalker": {
-            "enabled": true, "team_default": false, "base": "Rotwalker",
-            "health": 4000, "speed": 1.20, "knockback": 1.35,
-            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-                        "color": "245 160 75", "skins": [0]}]
+  "Human": {
+    "HumanClass1": {
+      "enabled": true,
+      "team_default": true,
+      "health": 100,
+      "models": [
+        {
+          "modelname": "agents/models/apple/vector/vector.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
         },
-        "Bulwark": {
-            "enabled": true, "team_default": false, "base": "Rotwalker",
-            "health": 6200, "speed": 0.82, "knockback": 0.60,
-            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-                        "color": "95 165 122", "skins": [0]}]
+        {
+          "modelname": "agents/models/s2ze/isaac_clarke/isaac_clarke_nohitbox.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
         },
-        "Wraith": {
-            "enabled": true, "team_default": false, "base": "Rotwalker",
-            "health": 4500, "speed": 1.06, "gravity": 0.72,
-            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-                        "color": "125 125 230", "skins": [0]}]
+        {
+          "modelname": "agents/models/s2ze/earthgovsol/deadspace_earthgovsol_hitbox.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
         },
-		// special class that the first batch of zombie will be assigned to
-        "Plaguebearer": {
-            "enabled": true, "team_default": false, "base": "Rotwalker",
-            "health": 5000, "speed": 0.98, "knockback": 1.05,
-            "health_regen_count": 450, "health_regen_interval": 4.0,
-            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-                        "color": "95 200 135", "skins": [0]}]
-        },
-        "Berserker": {
-            "enabled": true, "team_default": false, "base": "Rotwalker",
-            "health": 5600, "speed": 0.86, "knockback": 0.55,
-            "health_regen_count": 150, "health_regen_interval": 8.0,
-            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-                        "color": "175 95 95", "skins": [0]}]
-        },
-        // Uses native CS2Fixes custom1 ('o') flag. Set native admin flags
-        // for VIP SteamIDs; managed CounterStrikeSharp VIP is a separate store.
-        "NightfallVIP": {
-            "enabled": true, "team_default": false, "base": "Rotwalker",
-            "health": 7100, "speed": 1.26, "knockback": 0.52,
-            "health_regen_count": 600, "health_regen_interval": 3.5,
-            "admin_flag": "o",
-            "models": [{"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-                        "color": "145 215 165", "skins": [0]}]
-        },
-		"MotherZombie": {
-			"enabled": true,
-			"team_default": false,
-			"health": 7100,
-			"models": [
-				{
-					"modelname": "agents/models/tm_phoenix/tm_phoenix.vmdl",
-					"color": "255 100 100",
-					"skins": [
-						0
-					]
-				}
-			],
-			"scale": 1.0,
-			"speed": 1.0,
-			"gravity": 1.0,
-			"admin_flag": "",
-			"health_regen_count": 500,
-			"health_regen_interval": 5.0
-		}
-	}
+        {
+          "modelname": "agents/models/otakku/ravenpool/ravenpool_nohitbox.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "scale": 1,
+      "speed": 1,
+      "gravity": 1,
+      "admin_flag": ""
+    },
+    "HumanVIP": {
+      "enabled": true,
+      "team_default": false,
+      "base": "HumanClass1",
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/hd2_b01_tac/hd2_b01_tac_nohitbox.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "admin_flag": "o"
+    },
+    "HumanAdmin": {
+      "enabled": true,
+      "team_default": false,
+      "base": "HumanClass1",
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/tesla_armor/tesla_armor_nohitbox.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "admin_flag": "b"
+    }
+  },
+  "Zombie": {
+    "Rotwalker": {
+      "enabled": true,
+      "team_default": true,
+      "health": 3600,
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/zombie_basic/zombie_basic.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "scale": 1,
+      "speed": 1.03,
+      "gravity": 1,
+      "knockback": 1,
+      "admin_flag": "",
+      "health_regen_count": 100,
+      "health_regen_interval": 6
+    },
+    "ClassicZombie": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 3500,
+      "speed": 1.06,
+      "knockback": 1,
+      "models": [
+        {
+          "modelname": "agents/models/gxp/classic_zombie/classic_zombie.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    },
+    "RTXZombie": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 4100,
+      "speed": 1,
+      "knockback": 1,
+      "models": [
+        {
+          "modelname": "agents/models/han/zombiertx/zombiertx.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    },
+    "NightStalker": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 3900,
+      "speed": 1.22,
+      "knockback": 1.25,
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/zombie_cultist/zombie_cultist.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    },
+    "Bulwark": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 5100,
+      "speed": 0.9,
+      "knockback": 0.65,
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/zombie_chris_walker/zombie_chris_walker.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    },
+    "Wraith": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 4000,
+      "speed": 1.12,
+      "knockback": 1.1,
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/zombie_frozen/zombie_frozen.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "gravity": 0.8
+    },
+    "Plaguebearer": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 4300,
+      "speed": 0.98,
+      "knockback": 1.05,
+      "models": [
+        {
+          "modelname": "agents/models/han/zombiertx/zombiertx.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "health_regen_count": 300,
+      "health_regen_interval": 4
+    },
+    "Berserker": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 4700,
+      "speed": 1.04,
+      "knockback": 0.8,
+      "models": [
+        {
+          "modelname": "agents/models/gxp/classic_zombie/classic_zombie.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "health_regen_count": 150,
+      "health_regen_interval": 6
+    },
+    "SuperDemonVIP": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 5600,
+      "speed": 1.15,
+      "knockback": 0.78,
+      "models": [
+        {
+          "modelname": "agents/models/otakku/superdemon/superdemon3.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "admin_flag": "o"
+    },
+    "SuperDemonAdmin": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 6600,
+      "speed": 1.16,
+      "knockback": 0.72,
+      "models": [
+        {
+          "modelname": "agents/models/otakku/superdemon/superdemon2.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "admin_flag": "b"
+    },
+    "SuperDemonBoss": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 8000,
+      "speed": 1.2,
+      "knockback": 0.55,
+      "models": [
+        {
+          "modelname": "agents/models/otakku/superdemon/superdemon.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ],
+      "admin_flag": "z"
+    },
+    "GhoulSpecial": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 10000,
+      "speed": 1.36,
+      "knockback": 0.78,
+      "models": [
+        {
+          "modelname": "agents/models/gxp/ghoul_soldier/ghoul_soldier.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    },
+    "NemesisSpecial": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 20000,
+      "speed": 1.12,
+      "knockback": 0.35,
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/zombie_chris_walker/zombie_chris_walker.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    },
+    "DemonSpecial": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 30000,
+      "speed": 1.3,
+      "knockback": 0.25,
+      "models": [
+        {
+          "modelname": "agents/models/gxp/doom/marauder/marauder.vmdl",
+          "color": "255 100 100",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    },
+    "MotherZombie": {
+      "enabled": true,
+      "team_default": false,
+      "base": "Rotwalker",
+      "health": 4600,
+      "speed": 1.03,
+      "knockback": 1,
+      "models": [
+        {
+          "modelname": "agents/models/s2ze/zombie_basic/zombie_basic.vmdl",
+          "color": "255 255 255",
+          "skins": [
+            0
+          ]
+        }
+      ]
+    }
+  }
 }
