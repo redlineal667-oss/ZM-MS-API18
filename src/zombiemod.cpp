@@ -82,6 +82,7 @@ extern CZRPlayerClassManager* g_pZRPlayerClassManager;
 extern ZRWeaponConfig* g_pZRWeaponConfig;
 extern ZRHitgroupConfig* g_pZRHitgroupConfig;
 extern std::vector<ZEPlayerHandle> g_MotherZombies;
+extern CConVar<int> g_cvarFlashLightEnable;
 
 CConVar<bool> g_cvarZMEnable("zm_enable", (FCVAR_REPLICATED | FCVAR_SPONLY | FCVAR_NOTIFY), "ZombieMod enabled or not.", false, ConVarZMEnableChange);
 CConVar<CUtlString> g_cvarZMVersion("zm_version", (FCVAR_REPLICATED | FCVAR_SPONLY | FCVAR_NOTIFY), "ZombieMod version", "4.2.1-API18-port");
@@ -844,7 +845,17 @@ void ZM_InitialInfection()
 				if (roll == 0)
 				{
 					if (auto* ze = chosen->GetZEPlayer())
+					{
 						ze->StartGlow(Color(255, 35, 35, 255), 0);
+						// Use the game's existing light_barn flashlight for a
+						// private light in dark areas, not a missing particle.
+						if (g_cvarFlashLightEnable.Get() == 1)
+						{
+							ze->SpawnFlashLight();
+							if (auto* light = ze->GetFlashLight())
+								light->AcceptInput("Enable");
+						}
+					}
 					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "DEMON IS UNLEASHED! Survive the Marauder.");
 					SendHudMessageAll(1, EHudPriority::InfectionCountdown,
 						"<span color='#FF4040'>DEMON IS UNLEASHED</span>");
