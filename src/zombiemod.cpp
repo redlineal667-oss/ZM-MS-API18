@@ -3107,6 +3107,14 @@ CON_COMMAND_CHAT_FLAGS(zminfect, "- Infect a player", ADMFLAG_GENERIC)
 			g_bRespawnEnabled = false;
 
 		g_ZMRoundState = EZMRoundState::POST_INFECTION;
+		// Admin-triggered first infections get the same red announcement.
+		if (iNumClients > 0)
+		{
+			auto* first = CCSPlayerController::FromSlot(pSlots[0]);
+			if (first)
+				ZM_NightfallAnnounceOutbreak("INFECTION HAS SPREAD! RUN!",
+					first->GetPlayerName(), "IS THE FIRST ZOMBIE");
+		}
 	}
 }
 
