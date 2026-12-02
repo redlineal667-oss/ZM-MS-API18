@@ -62,11 +62,11 @@ std::vector<ZEPlayerHandle> g_MotherZombies;
 // V6 human appearance is selected once per map per authenticated SteamID.
 // Server authority chooses staff skins; menu/client cannot bypass the checks.
 static std::unordered_map<uint64, std::shared_ptr<ZRModelEntry>> g_ZMHumanMapModels;
-static std::unordered_map<uint64, std::string> g_ZMHumanMapClass;
+static std::unordered_map<uint64, int> g_ZMHumanMapSkin;
 void ZM_ResetHumanModelCache()
 {
     g_ZMHumanMapModels.clear();
-    g_ZMHumanMapClass.clear();
+    g_ZMHumanMapSkin.clear();
 }
 
 
@@ -289,6 +289,7 @@ void ZRZombieClass::Override(ordered_json jsonKeys, std::string szClassname)
 		iHealthOnZombification = jsonKeys["health_on_zombification"].get<int>();
 }
 
+extern int ZM_AccountRank(CCSPlayerController*);
 bool ZRClass::IsApplicableTo(CCSPlayerController* pController)
 {
 	if (!bEnabled) return false;
@@ -299,9 +300,9 @@ bool ZRClass::IsApplicableTo(CCSPlayerController* pController)
 	const bool boss = pPlayer->IsAdminFlagSet(ADMFLAG_ROOT);
 	if (!V_stricmp(szClassName.c_str(), "HumanAdmin")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
 	if (!V_stricmp(szClassName.c_str(), "HumanVIP")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
-	if (!V_stricmp(szClassName.c_str(), "SuperDemonBoss")) return boss;
-	if (!V_stricmp(szClassName.c_str(), "SuperDemonAdmin")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
-	if (!V_stricmp(szClassName.c_str(), "SuperDemonVIP")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonBoss")) return ZM_AccountRank(pController)>=4 || boss;
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonAdmin")) return ZM_AccountRank(pController)>=2 || boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonVIP")) return ZM_AccountRank(pController)>=1 || boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
 	if (!V_stricmp(szClassName.c_str(), "DemonSpecial") ||
 	    !V_stricmp(szClassName.c_str(), "NemesisSpecial") ||
 	    !V_stricmp(szClassName.c_str(), "GhoulSpecial")) return false;
@@ -533,31 +534,29 @@ void CZRPlayerClassManager::ApplyBaseClass(std::shared_ptr<ZRClass> pClass, CCSP
 // only changes that should not (directly) affect gameplay
 void CZRPlayerClassManager::ApplyBaseClassVisuals(std::shared_ptr<ZRClass> pClass, CCSPlayerPawn* pPawn)
 {
-	std::shared_ptr<ZRModelEntry> pModelEntry = pClass->GetRandomModelEntry();
-	// Retain the chosen human appearance for the whole map.
-	if (pClass->iTeam == CS_TEAM_CT)
-	{
-		auto* ctrl = CCSPlayerController::FromPawn(pPawn);
-		auto* ze = ctrl ? ctrl->GetZEPlayer() : nullptr;
-		if (ze && ze->IsAuthenticated())
-		{
-			const uint64 steam = ze->GetSteamId64();
-			if (steam && g_ZMHumanMapModels.count(steam) &&
-			    g_ZMHumanMapClass[steam] == pClass->szClassName)
-				pModelEntry = g_ZMHumanMapModels[steam];
-			else if (steam)
-			{
-				g_ZMHumanMapModels[steam] = pModelEntry;
-				g_ZMHumanMapClass[steam] = pClass->szClassName;
-			}
-		}
-	}
+    auto* controller = CCSPlayerController::FromPawn(pPawn);
+    auto* ze = controller ? controller->GetZEPlayer() : nullptr;
+    const auto* identity = ze ? ze->GetSteamId() : nullptr;
+    const uint64 key = pClass->iTeam == CS_TEAM_CT && identity ? identity->ConvertToUint64() : 0;
+    const auto cached = g_ZMHumanMapModels.find(key);
+    const bool reuse = key && cached != g_ZMHumanMapModels.end();
+    auto pModelEntry = reuse ? cached->second : pClass->GetRandomModelEntry();
+    if (!pModelEntry) return;
+    const int skin = reuse ? g_ZMHumanMapSkin.at(key) :
+        (pModelEntry->vecSkins.empty() ? 0 : pModelEntry->GetRandomSkin());
+    if (key && !reuse)
+    {
+        g_ZMHumanMapModels.emplace(key,pModelEntry);
+        g_ZMHumanMapSkin.emplace(key,skin);
+    }
 	Color clrRender;
 	V_StringToColor(pModelEntry->szColor.c_str(), clrRender);
 
 	pPawn->SetModel(pModelEntry->szModelPath.c_str());
-	pPawn->m_clrRender = clrRender;
-	pPawn->AcceptInput("Skin", pModelEntry->GetRandomSkin());
+	if (pClass->iTeam == CS_TEAM_T)
+        clrRender = Color(255, 205, 75, 255);
+    pPawn->m_clrRender = clrRender;
+	pPawn->AcceptInput("Skin", skin);
 
 	const auto pController = reinterpret_cast<CCSPlayerController*>(pPawn->GetController());
 	if (const auto pPlayer = pController != nullptr ? pController->GetZEPlayer() : nullptr)
