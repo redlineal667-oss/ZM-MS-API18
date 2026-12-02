@@ -553,7 +553,9 @@ void CZRPlayerClassManager::ApplyBaseClassVisuals(std::shared_ptr<ZRClass> pClas
 	V_StringToColor(pModelEntry->szColor.c_str(), clrRender);
 
 	pPawn->SetModel(pModelEntry->szModelPath.c_str());
-	pPawn->m_clrRender = clrRender;
+	if (pClass->iTeam == CS_TEAM_T)
+        clrRender = Color(255, 205, 75, 255);
+    pPawn->m_clrRender = clrRender;
 	pPawn->AcceptInput("Skin", skin);
 
 	const auto pController = reinterpret_cast<CCSPlayerController*>(pPawn->GetController());

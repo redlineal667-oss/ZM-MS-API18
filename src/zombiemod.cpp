@@ -394,6 +394,45 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
     ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
     ZM_UserAudioAll("zmms.audio.round.start");
+    CTimer::Create(0.09f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
+        if(!GetGlobals())return 0.09f;
+        for(int slot=0;slot<GetGlobals()->maxClients;slot++)
+        {
+            auto* player=CCSPlayerController::FromSlot(slot);
+            auto* pawn=player?player->GetPlayerPawn():nullptr;
+            if(!player || !player->IsConnected() || !pawn || !pawn->IsAlive() ||
+               (player->m_iTeamNum()!=CS_TEAM_CT && player->m_iTeamNum()!=CS_TEAM_T) ||
+               !pawn->m_pMovementServices)continue;
+            auto* buttons=pawn->m_pMovementServices->m_nButtons().m_pButtonStates();
+            if(buttons && (buttons[0]&IN_USE) && !(pawn->m_fFlags()&FL_ONGROUND))
+            {
+                Vector velocity=pawn->m_vecVelocity();
+                if(velocity.z < -120.0f)
+                {
+                    velocity.z=-120.0f;
+                    pawn->Teleport(nullptr,nullptr,&velocity);
+                }
+            }
+        }
+        return 0.09f;
+    });
+    CTimer::Create(42.0f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
+        if(g_ZMRoundState==EZMRoundState::ROUND_END)return -1.0f;
+        if(g_ZMRoundState==EZMRoundState::POST_INFECTION && g_cvarZMUserAudio.Get())
+        {
+            for(int slot=0;slot<GetGlobals()->maxClients;slot++)
+            {
+                auto* player=CCSPlayerController::FromSlot(slot);
+                if(player && player->IsConnected() && player->m_iTeamNum()==CS_TEAM_T &&
+                   player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive() && !player->IsBot())
+                {
+                    CSingleRecipientFilter recipient(player->GetPlayerSlot());
+                    player->GetPlayerPawn()->EmitSoundFilter(recipient,"zmms.audio.ambience");
+                }
+            }
+        }
+        return 42.0f;
+    });
     // Persistent round count for active humans/zombies; spectators do not count.
     if(GetGlobals() && g_pUserPreferencesSystem)
     {
@@ -2185,7 +2224,8 @@ static void ZM_NightfallZombieHit(CCSPlayerController* attacker, CCSPlayerPawn* 
     if(ZM_NightfallReady())
     {
         auto* ui=g_hNightfallLayout.Get();
-        ui->SetDialogVariableString("HitHealthText","hitHealth",std::to_string(hp)+" / "+std::to_string(maxhp),attacker);
+        ui->SetDialogVariableString("HitCurrentHp","currentHp",std::to_string(hp),attacker);
+        ui->SetDialogVariableString("HitMaxHp","maxHp",std::to_string(maxhp),attacker);
         ui->SetDialogVariableString("HitDamageText","hitDamage","-"+std::to_string(damage),attacker);
         for(int b=0;b<=10;b++)
             ui->SetHasClass("HitBarFill","hp"+std::to_string(b),b==bars,attacker);
