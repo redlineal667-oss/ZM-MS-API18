@@ -879,7 +879,8 @@ void ZM_InitialInfection()
 			auto* chosen = vecCandidateControllers[rand() % aliveCandidates];
 			if (requestedTarget)
                 for (auto* candidate : vecCandidateControllers)
-                    if (candidate->GetZEPlayer()->GetSteamId64() == requestedTarget) chosen = candidate;
+                    if (auto* ze = candidate->GetZEPlayer(); ze && ze->GetSteamId() && ze->GetSteamId64() == requestedTarget)
+                        chosen = candidate;
             ZM_InfectMotherZombie(chosen, spawns, false);
 			auto* pawn = chosen->GetPlayerPawn();
 			if (pawn)
@@ -1940,7 +1941,7 @@ static void ZM_NightfallOnClientJoin(int slot)
 static void ZM_AccountAction(CCSPlayerController* p, const char* action)
 {
     auto* ze = p ? p->GetZEPlayer() : nullptr;
-    if (!ze || !ze->IsAuthenticated()) return;
+    if (!ze || !ze->IsAuthenticated() || !ze->GetSteamId()) return;
     const auto command = std::string("css_zmav_menu_bridge ") +
         std::to_string(ze->GetSteamId64()) + " " + action;
     g_pEngineServer2->ServerCommand(command.c_str());
@@ -3270,7 +3271,7 @@ static void NightfallAccountBridge(const CCommandContext& context,const CCommand
     {
         auto* p=CCSPlayerController::FromSlot(i);
         if(p && p->IsConnected() && p->GetZEPlayer() && p->GetZEPlayer()->IsAuthenticated()
-            && p->GetZEPlayer()->GetSteamId64()==steam) {target=p; break;}
+            && p->GetZEPlayer()->GetSteamId() && p->GetZEPlayer()->GetSteamId64()==steam) {target=p; break;}
     }
     if(action=="role" && target)
     {

@@ -535,7 +535,8 @@ void CZRPlayerClassManager::ApplyBaseClassVisuals(std::shared_ptr<ZRClass> pClas
 {
     auto* controller = CCSPlayerController::FromPawn(pPawn);
     auto* ze = controller ? controller->GetZEPlayer() : nullptr;
-    const uint64 key = pClass->iTeam == CS_TEAM_CT && ze ? ze->GetSteamId64() : 0;
+    const auto* identity = ze ? ze->GetSteamId() : nullptr;
+    const uint64 key = pClass->iTeam == CS_TEAM_CT && identity ? identity->ConvertToUint64() : 0;
     const auto cached = g_ZMHumanMapModels.find(key);
     const bool reuse = key && cached != g_ZMHumanMapModels.end();
     auto pModelEntry = reuse ? cached->second : pClass->GetRandomModelEntry();
