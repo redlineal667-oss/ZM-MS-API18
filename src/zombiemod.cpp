@@ -406,11 +406,12 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
             auto* buttons=pawn->m_pMovementServices->m_nButtons().m_pButtonStates();
             if(buttons && (buttons[0]&IN_USE) && !(pawn->m_fFlags()&FL_ONGROUND))
             {
-                Vector velocity=pawn->m_vecVelocity();
+                Vector velocity=pawn->m_vecAbsVelocity();
                 if(velocity.z < -120.0f)
                 {
                     velocity.z=-120.0f;
-                    pawn->Teleport(nullptr,nullptr,&velocity);
+                    pawn->SetAbsVelocity(velocity);
+                    pawn->m_vecAbsVelocity()=velocity;
                 }
             }
         }
