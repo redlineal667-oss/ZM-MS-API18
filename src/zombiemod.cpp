@@ -69,7 +69,7 @@ static CHandle<CTeam> g_hTeamCT;
 static CHandle<CTeam> g_hTeamT;
 
 // NIGHTFALL V6 special infection rounds. Engine owns damage and win conditions.
-enum class ZMSpecialRound { NONE, DEMON, NEMESIS, GHOUL };
+enum class ZMSpecialRound { NONE, DEMON, NEMESIS, GHOUL, SWARM };
 // Admin selection is consumed by the same countdown as an automatic outbreak.
 static int g_queuedOutbreak = -1;
 static uint64 g_queuedTarget = 0;
@@ -300,6 +300,7 @@ void ZM_RespawnAll()
 
 void ZM_ToggleRespawn(bool force = false, bool value = false)
 {
+	if (g_ZMRoundState == EZMRoundState::POST_INFECTION && g_ZMSpecialRound != ZMSpecialRound::NONE) return;
 	if ((!force && !g_bRespawnEnabled) || (force && value))
 	{
 		g_bRespawnEnabled = true;
@@ -371,12 +372,26 @@ void ZM_SetupCTeams()
 			g_hTeamT = pTeam->GetHandle();
 }
 
+CConVar<bool> g_nightfallFog("zmms_fog",FCVAR_NONE,"Enable NIGHTFALL round fog",true);
+static CHandle<CBaseEntity> g_roundFog;
 static void ZM_NightfallStartRound();
 void ZM_OnRoundStart(IGameEvent* pEvent)
 {
 	g_ZMSpecialRound = ZMSpecialRound::NONE;
 	g_ZMSpecialController = CHandle<CCSPlayerController>();
-	ZM_SetupRespawnToggler();
+    if(auto* old=g_roundFog.Get()) old->AcceptInput("Kill");
+    if(g_nightfallFog.Get())
+    {
+        auto* keys=g_pEntitySystem->CreateEntityKeyValues();
+        keys->SetString("fogstart","250");
+        keys->SetString("fogend","2600");
+        keys->SetString("fogmaxopacity","0.38");
+        keys->SetString("fogstrength","1");
+        keys->SetString("fogcolor","82 64 98");
+        if(auto* fog=g_pEntitySystem->SpawnEntityByClassname<CBaseEntity>("env_gradient_fog",keys))
+        { g_roundFog=fog->GetHandle(); fog->AcceptInput("Enable"); }
+    }
+    ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
     ZM_UserAudioAll("zmms.audio.round.start");
     // Persistent round count for active humans/zombies; spectators do not count.
@@ -799,7 +814,7 @@ static void ZM_NightfallAnnounceOutbreak(const char* headline, const char* name,
 {
     g_NightfallOutbreakLead = headline ? headline : "INFECTION HAS STARTED!!!";
     const std::string first = ZM_NightfallCleanName(name ? name : "");
-    g_NightfallOutbreakPlayer = first + " " + (suffix ? suffix : "IS THE FIRST ZOMBIE");
+    g_NightfallOutbreakPlayer = name ? first + " " + (suffix ? suffix : "IS THE FIRST ZOMBIE") : "";
     g_NightfallOutbreakShowAt = g_flUniversalTime;
     g_NightfallOutbreakUntil = g_flUniversalTime + kNightfallOutbreakTotalSeconds;
     g_NightfallInfectionRemaining = 0;
@@ -846,10 +861,14 @@ void ZM_InitialInfection()
         return;
     int mode = g_queuedOutbreak;
     if (mode < 0)
+    {
         mode = g_cvarZMSpecialRounds.Get() && aliveCandidates >= g_cvarZMSpecialMinPlayers.Get()
-            && rand() % 100 < g_cvarZMSpecialChance.Get() ? rand() % 4 : 4;
+            && rand() % 100 < g_cvarZMSpecialChance.Get() ? rand() % 5 : -1;
+        mode = mode < 0 ? 4 : (mode == 4 ? 5 : mode);
+    }
     const bool plague = mode == 3;
-    int iMZToInfect = plague ? std::clamp((3 * aliveCandidates + 5) / 10, 1, aliveCandidates - 1) : 1;
+    const bool swarm = mode == 5;
+    int iMZToInfect = swarm ? aliveCandidates / 2 : plague ? std::clamp((3 * aliveCandidates + 5) / 10, std::min(2,aliveCandidates-1), aliveCandidates - 1) : 1;
     int motherCount = 0;
     std::string firstZombieName;
     bool vecIsMZ[MAX_PLAYERS] = {};
@@ -889,13 +908,14 @@ void ZM_InitialInfection()
 				g_ZMSpecialController = chosen->GetHandle();
 				g_ZMSpecialRound = roll == 0 ? ZMSpecialRound::DEMON :
 					(roll == 1 ? ZMSpecialRound::NEMESIS : ZMSpecialRound::GHOUL);
-				if (roll != 2) g_bRespawnEnabled = false;
+				g_bRespawnEnabled = false;
+                if (auto* ze = chosen->GetZEPlayer()) ze->StartGlow(Color(255,35,35,255),0);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
                 if (roll == 0)
 				{
 					if (auto* ze = chosen->GetZEPlayer())
 					{
-						ze->StartGlow(Color(255, 35, 35, 255), 0);
+						
 						// Use the game's existing light_barn flashlight for a
 						// private light in dark areas, not a missing particle.
 						if (g_cvarFlashLightEnable.Get() == 1)
@@ -919,7 +939,7 @@ void ZM_InitialInfection()
 				{
 					ClientPrintAll(HUD_PRINTTALK, ZM_PREFIX "GHOUL INFECTION! One Ghoul can spread the infection.");
 					ZM_NightfallAnnounceOutbreak("GHOUL INFECTION! RUN!",
-						chosen->GetPlayerName(), "IS THE FIRST GHOUL");
+						chosen->GetPlayerName(), "IS THE GHOUL");
 				}
 				g_NightfallInfectionRemaining = 0;
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
@@ -1002,9 +1022,10 @@ void ZM_InitialInfection()
 	// Announce the actual first infected player, not a generic Mother Zombie skin.
 	g_NightfallInfectionRemaining = 0;
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
+	if (swarm) { g_ZMSpecialRound = ZMSpecialRound::SWARM; g_bRespawnEnabled=false; }
 	if (motherCount > 0)
-		ZM_NightfallAnnounceOutbreak(plague ? "MASS PLAGUE HAS SPREAD!" : "INFECTION HAS STARTED!!!",
-			firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
+		ZM_NightfallAnnounceOutbreak(swarm ? "SWARM INFECTION HAS STARTED!" : plague ? "MULTIPLE INFECTION HAS STARTED!" : "INFECTION HAS STARTED!!!",
+			(swarm || plague) ? nullptr : firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
     // Play eight-second segments of the supplied 3-minute fight track.
     // Round-scoped timers stop re-triggering on round end or map change.
     if(g_cvarZMUserFightMusic.Get() && g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
@@ -1081,6 +1102,7 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 		const char* pszAbilityClass = pInfo->m_hAbility.Get() ? pInfo->m_hAbility.Get()->GetClassname() : "";
 		if (pAttackerPawn->m_iTeamNum() == CS_TEAM_T && pVictimPawn->m_iTeamNum() == CS_TEAM_CT && !V_strncmp(pszAbilityClass, "weapon_knife", 12))
 		{
+			if (g_ZMSpecialRound == ZMSpecialRound::SWARM) return false;
 			// Demon and Nemesis are lethal boss rounds, not infections.
 			if ((g_ZMSpecialRound == ZMSpecialRound::DEMON ||
 			     g_ZMSpecialRound == ZMSpecialRound::NEMESIS) &&
@@ -1261,6 +1283,7 @@ void ZM_SpawnPlayer(CCSPlayerController* pController)
     if (!pController || !pController->IsConnected())
         return;
 
+    if (g_ZMRoundState == EZMRoundState::POST_INFECTION && !g_bRespawnEnabled) return;
     // Original ZombieMod autojoin: humans play CT until mother zombies spawn.
     pController->ChangeTeam(g_ZMRoundState == EZMRoundState::POST_INFECTION ? CS_TEAM_T : CS_TEAM_CT);
 
@@ -1893,7 +1916,7 @@ void ZM_DecoyExploded(IGameEvent* pEvent)
 
 // ZM.MS no-Workshop, chat-based classic numbered menus.
 // The selected team is rechecked for every purchase, not just when opening.
-enum class EZMMenu { Closed, Human, Zombie, GunCategories, Guns, ExtraWeapons, Pistols, HumanItems, ZombieItems, ZombieClasses, Profile };
+enum class EZMMenu { Closed, Human, Zombie, GunCategories, Guns, ExtraWeapons, Pistols, HumanItems, ZombieItems, ZombieClasses, Profile, Vip };
 static constexpr int kNightfallPageSize = 6;
 static bool ZM_IsMenuZombieClass(const std::shared_ptr<ZRClass>& cls)
 {
@@ -1919,10 +1942,12 @@ static int g_NightfallHitEpoch[MAX_PLAYERS] = {};
 static int g_NightfallInfectionEpoch[MAX_PLAYERS] = {};
 static float g_NightfallLastHitTime[MAX_PLAYERS] = {};
 
+static CHandle<CCSPlayerController> g_observed[MAX_PLAYERS];
 static int g_menuRole[MAX_PLAYERS] = {};
 static void ZM_NightfallOnClientJoin(int slot)
 {
     if(slot<0 || slot>=MAX_PLAYERS) return;
+    g_observed[slot]=CHandle<CCSPlayerController>();
     g_menuRole[slot]=0;
     g_ZMMenu[slot]=EZMMenu::Closed;
     g_NightfallPage[slot]=0;
@@ -1946,12 +1971,13 @@ static void ZM_AccountAction(CCSPlayerController* p, const char* action)
         std::to_string(ze->GetSteamId64()) + " " + action;
     g_pEngineServer2->ServerCommand(command.c_str());
 }
-static int ZM_MenuRole(CCSPlayerController* p)
+int ZM_AccountRank(CCSPlayerController* p)
 {
     if (!p) return 0;
     const int slot = p->GetPlayerSlot();
     return slot >= 0 && slot < MAX_PLAYERS ? g_menuRole[slot] : 0;
 }
+static int ZM_MenuRole(CCSPlayerController* p) { return std::min(2,ZM_AccountRank(p)); }
 static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
 {
     switch(page)
@@ -1963,7 +1989,8 @@ static int ZM_NightfallCount(EZMMenu page,CCSPlayerController* player=nullptr)
         case EZMMenu::ExtraWeapons: return 8;
         case EZMMenu::Pistols: return 6;
         case EZMMenu::HumanItems: return 8;
-        case EZMMenu::ZombieItems: return 6;
+        case EZMMenu::Vip: return 3;
+        case EZMMenu::ZombieItems: return 7;
         case EZMMenu::Profile: return 1;
         case EZMMenu::ZombieClasses:
         {
@@ -1987,6 +2014,7 @@ static const char* ZM_NightfallTitle(EZMMenu page)
         case EZMMenu::ExtraWeapons: return "EXTRA WEAPONS";
         case EZMMenu::Pistols: return "PISTOL MENU";
         case EZMMenu::HumanItems: return "HUMAN ITEMS";
+        case EZMMenu::Vip: return "VIP MENU";
         case EZMMenu::ZombieItems: return "ZOMBIE ITEMS";
         case EZMMenu::ZombieClasses: return "ZOMBIE CLASSES";
         case EZMMenu::Profile: return "PLAYER PROFILE";
@@ -2009,7 +2037,7 @@ static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController*
         "NAPALM GRENADE - $35",
         "KEVLAR ARMOR - $20", "DOUBLE JUMP - $50 / ROUND", "FIELD DRESSING +30 HP - $12"
     };
-    static const char* zombieItems[]={"FLESH REPAIR +450 - $26","MUTATION +700 - $45","RAGE SPEED - $55","BLOOD RUSH +300 - $20","BONE ARMOR +600 - $36", "REGENERATE TO CLASS HEALTH - $60"};
+    static const char* zombieItems[]={"FLESH REPAIR +450 - $26","MUTATION +700 - $45","RAGE SPEED - $55","BLOOD RUSH +300 - $20","BONE ARMOR +600 - $36", "REGENERATE TO CLASS HEALTH - $60", "ANTIDOTE - RETURN TO HUMAN - $75"};
     if(index<0 || index>=ZM_NightfallCount(page,player))return "";
     switch(page)
     {
@@ -2021,6 +2049,7 @@ static std::string ZM_NightfallEntry(EZMMenu page,int index,CCSPlayerController*
         case EZMMenu::Pistols:return pistols[index];
         case EZMMenu::HumanItems:return humanItems[index];
         case EZMMenu::ZombieItems:return zombieItems[index];
+        case EZMMenu::Vip:return index==0?"TOGGLE VIP MULTIJUMP":index==1?"TOGGLE SPAWN ARMOR":"OPEN HUMAN ARMORY";
         case EZMMenu::Profile:return "RETURN TO MAIN MENU";
         case EZMMenu::ZombieClasses:
         {
@@ -2190,13 +2219,19 @@ static void ZM_NightfallPushHud()
     {
         auto* player=CCSPlayerController::FromSlot(i);
         if(!player || !player->IsConnected() || player->IsBot()) continue;
-        // Permanent independent overlay: never hide when another HUD or menu opens.
-        ui->SetHasClass("TeamCountRoot","visible",true,player);
-        ui->SetHasClass("MoneyHudRoot","visible",true,player);
-        const int cash=player->m_pInGameMoneyServices?
-            std::max(0,static_cast<int>(player->m_pInGameMoneyServices->m_iAccount)):0;
-        ui->SetDialogVariableString("MoneyHudValue","walletMoney",
-            "$"+std::to_string(cash),player);
+        const bool active=g_ZMRoundState!=EZMRoundState::ROUND_END;
+        auto* subject=player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive()?player:g_observed[i].Get();
+        const bool status=active && subject && subject->IsConnected() && subject->GetPlayerPawn() && subject->GetPlayerPawn()->IsAlive();
+        ui->SetHasClass("TeamCountRoot","visible",active,player);
+        ui->SetHasClass("MoneyHudRoot","visible",status,player);
+        if(status)
+        {
+            static const char* ranks[]={"Player","VIP","Admin","Guardian","Boss","Owner"};
+            const int cash=subject->m_pInGameMoneyServices?static_cast<int>(subject->m_pInGameMoneyServices->m_iAccount):0;
+            std::string line=std::string("Rank: ")+ranks[ZM_AccountRank(subject)]+" | Class: "+
+                (subject->m_iTeamNum()==CS_TEAM_T?"Zombie":"Human")+" | Money: $"+std::to_string(cash);
+            ui->SetDialogVariableString("MoneyHudValue","walletMoney",line,player);
+        }
         ui->SetHasClass("MenuHintRoot","visible",g_ZMMenu[i]==EZMMenu::Closed,player);
         ui->SetDialogVariableString("HumanCountText","humans","HUMANS: "+std::to_string(humans),player);
         ui->SetDialogVariableString("ZombieCountText","zombies","ZOMBIES: "+std::to_string(zombies),player);
@@ -2208,7 +2243,7 @@ static void ZM_NightfallPushHud()
         if(shown)
         {
             const std::string msg=outbreak?
-                (g_NightfallOutbreakLead + "\n" + g_NightfallOutbreakPlayer) :
+                (g_NightfallOutbreakLead + (g_NightfallOutbreakPlayer.empty() ? "" : "\n") + g_NightfallOutbreakPlayer) :
                 "INFECTION IN "+std::to_string(g_NightfallInfectionRemaining)+"s";
             ui->SetDialogVariableString("CompactCountdownText","countdown",msg,player);
         }
@@ -2562,8 +2597,8 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
     int cost=0;
     if(zombie)
     {
-        const int costs[]={26,45,55,20,36,60};
-        if(num<1 || num>6)return;
+        const int costs[]={26,45,55,20,36,60,75};
+        if(num<1 || num>7)return;
         cost=costs[num-1];
     }
     else
@@ -2627,7 +2662,22 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
     }
     else
     {
-        if(num==6 && pawn->m_iHealth()<pawn->m_iMaxHealth())
+        if(num==7 && g_ZMRoundState==EZMRoundState::POST_INFECTION && g_ZMSpecialRound==ZMSpecialRound::NONE)
+        {
+            for(int i=0;i<GetGlobals()->maxClients;i++)
+            {
+                auto* other=CCSPlayerController::FromSlot(i);
+                if(other && other!=p && other->IsConnected() && other->m_iTeamNum()==CS_TEAM_T && other->GetPlayerPawn() && other->GetPlayerPawn()->IsAlive())
+                {
+                    ZM_Cure(p);
+                    ZM_StripAndGiveKnife(pawn);
+                    success=p->m_iTeamNum()==CS_TEAM_CT;
+                    if(success) ZM_NightfallClose(p);
+                    break;
+                }
+            }
+        }
+        else if(num==6 && pawn->m_iHealth()<pawn->m_iMaxHealth())
         {
             pawn->m_iHealth=pawn->m_iMaxHealth();
             success=true;
@@ -2670,7 +2720,7 @@ static void ZM_ChooseZombieClass(CCSPlayerController* p,int num)
         {
             if (!cls->IsApplicableTo(p))
             {
-                ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "This [VIP], [ADMIN] or [BOSS] class is locked.");
+                ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "This zombie class is only for [%s].", cls->szClassName=="SuperDemonVIP"?"VIP":cls->szClassName=="SuperDemonBoss"?"BOSS":"ADMIN");
                 return;
             }
             g_pUserPreferencesSystem->SetPreference(p->GetPlayerSlot(),ZOMBIE_CLASS_KEY_NAME,cls->szClassName.c_str());
@@ -2697,7 +2747,7 @@ static void ZM_Select(CCSPlayerController* p,int num)
             else if(num==4)ZM_ShowMenu(p,EZMMenu::ZombieClasses);
             else if(num==5)ZM_ShowMenu(p,EZMMenu::Profile);
             else if(num==6)ZM_NightfallClose(p);
-            else if(num>6) { ZM_NightfallClose(p); ZM_AccountAction(p,num==7?"vip":"admin"); }
+            else if(num>6) { if(num==7) ZM_ShowMenu(p,EZMMenu::Vip); else { ZM_NightfallClose(p); ZM_AccountAction(p,"admin"); } }
             return;
         case EZMMenu::Zombie:
             if(p->m_iTeamNum()!=CS_TEAM_T)break;
@@ -2706,7 +2756,7 @@ static void ZM_Select(CCSPlayerController* p,int num)
             else if(num==3){ZMMS_UseAbility(p);ZM_NightfallClose(p);}
             else if(num==4)ZM_ShowMenu(p,EZMMenu::Profile);
             else if(num==5)ZM_NightfallClose(p);
-            else if(num>5) { ZM_NightfallClose(p); ZM_AccountAction(p,num==6?"vip":"admin"); }
+            else if(num>5) { if(num==6) ZM_ShowMenu(p,EZMMenu::Vip); else { ZM_NightfallClose(p); ZM_AccountAction(p,"admin"); } }
             return;
         case EZMMenu::GunCategories:
             if(p->m_iTeamNum()!=CS_TEAM_CT)break;
@@ -2721,6 +2771,11 @@ static void ZM_Select(CCSPlayerController* p,int num)
             return;
         case EZMMenu::Pistols:
             if(ZM_BuyGun(p,false,num))ZM_NightfallClose(p);
+            return;
+        case EZMMenu::Vip:
+            if (ZM_MenuRole(p)<1) { ZM_NightfallClose(p); return; }
+            if (num==3) ZM_ShowMenu(p,EZMMenu::GunCategories);
+            else ZM_AccountAction(p,num==1?"vipjump":"viparmor");
             return;
         case EZMMenu::HumanItems:ZM_BuyItem(p,false,num);return;
         case EZMMenu::ZombieItems:ZM_BuyItem(p,true,num);return;
@@ -2785,6 +2840,14 @@ static void ZM_NightfallClick(CCSPlayerController* p,CCSCustomHudLayout* layout,
             ZM_NightfallPlayMenuSound(p,true);
             ZM_Select(p,option);
         }
+    }
+}
+CON_COMMAND_CHAT(flashlight,"- Toggle your flashlight") {
+    if(!ZM_Valid(player) || !g_cvarFlashLightEnable.Get() || !player->GetPlayerPawn() || !player->GetPlayerPawn()->IsAlive())return;
+    if(auto* ze=player->GetZEPlayer())
+    {
+        if(!ze->GetFlashLight())ze->SpawnFlashLight();
+        if(ze->GetFlashLight())ze->ToggleFlashLight();
     }
 }
 CON_COMMAND_CHAT(zmenu,"- Toggle mouse menu") {
@@ -3273,19 +3336,27 @@ static void NightfallAccountBridge(const CCommandContext& context,const CCommand
         if(p && p->IsConnected() && p->GetZEPlayer() && p->GetZEPlayer()->IsAuthenticated()
             && p->GetZEPlayer()->GetSteamId() && p->GetZEPlayer()->GetSteamId64()==steam) {target=p; break;}
     }
-    if(action=="role" && target)
+    if(action=="watch" && target)
     {
         const int slot=target->GetPlayerSlot();
         if(slot<0 || slot>=MAX_PLAYERS)return;
-        g_menuRole[slot]=std::clamp(value,0,2);
+        auto* subject=value>=0 && value<GetGlobals()->maxClients?CCSPlayerController::FromSlot(value):nullptr;
+        if(subject) g_observed[slot]=subject->GetHandle();
+        else g_observed[slot]=CHandle<CCSPlayerController>();
+    }
+    else if(action=="role" && target)
+    {
+        const int slot=target->GetPlayerSlot();
+        if(slot<0 || slot>=MAX_PLAYERS)return;
+        g_menuRole[slot]=std::clamp(value,0,5);
         if(g_ZMMenu[slot]==EZMMenu::Human || g_ZMMenu[slot]==EZMMenu::Zombie)ZM_NightfallRefresh(target);
     }
-    else if(action=="round" && value>=0 && value<=4)
+    else if(action=="round" && value>=0 && value<=5)
     {
         g_queuedOutbreak=value;
         g_queuedTarget=target?steam:0;
     }
-    else if(action=="infect" && target && g_ZMRoundState==EZMRoundState::POST_INFECTION &&
+    else if(action=="infect" && g_ZMSpecialRound!=ZMSpecialRound::SWARM && target && g_ZMRoundState==EZMRoundState::POST_INFECTION &&
             target->m_iTeamNum()==CS_TEAM_CT && target->GetPlayerPawn() && target->GetPlayerPawn()->IsAlive())
         ZM_Infect(target,target,true);
 }

@@ -289,6 +289,7 @@ void ZRZombieClass::Override(ordered_json jsonKeys, std::string szClassname)
 		iHealthOnZombification = jsonKeys["health_on_zombification"].get<int>();
 }
 
+extern int ZM_AccountRank(CCSPlayerController*);
 bool ZRClass::IsApplicableTo(CCSPlayerController* pController)
 {
 	if (!bEnabled) return false;
@@ -299,9 +300,9 @@ bool ZRClass::IsApplicableTo(CCSPlayerController* pController)
 	const bool boss = pPlayer->IsAdminFlagSet(ADMFLAG_ROOT);
 	if (!V_stricmp(szClassName.c_str(), "HumanAdmin")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
 	if (!V_stricmp(szClassName.c_str(), "HumanVIP")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
-	if (!V_stricmp(szClassName.c_str(), "SuperDemonBoss")) return boss;
-	if (!V_stricmp(szClassName.c_str(), "SuperDemonAdmin")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
-	if (!V_stricmp(szClassName.c_str(), "SuperDemonVIP")) return boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonBoss")) return ZM_AccountRank(pController)>=4 || boss;
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonAdmin")) return ZM_AccountRank(pController)>=2 || boss || pPlayer->IsAdminFlagSet(ADMFLAG_GENERIC);
+	if (!V_stricmp(szClassName.c_str(), "SuperDemonVIP")) return ZM_AccountRank(pController)>=1 || boss || pPlayer->IsAdminFlagSet(ADMFLAG_CUSTOM1);
 	if (!V_stricmp(szClassName.c_str(), "DemonSpecial") ||
 	    !V_stricmp(szClassName.c_str(), "NemesisSpecial") ||
 	    !V_stricmp(szClassName.c_str(), "GhoulSpecial")) return false;
