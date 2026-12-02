@@ -910,7 +910,7 @@ void ZM_InitialInfection()
 				g_ZMSpecialRound = roll == 0 ? ZMSpecialRound::DEMON :
 					(roll == 1 ? ZMSpecialRound::NEMESIS : ZMSpecialRound::GHOUL);
 				g_bRespawnEnabled = false;
-                if (auto* ze = chosen->GetZEPlayer()) ze->StartGlow(Color(255,35,35,255),0);
+                pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
                 if (roll == 0)
 				{
@@ -1568,8 +1568,6 @@ void ZM_FinishRound(int iTeamNum)
 		return;
 	g_ZMRoundState = EZMRoundState::ROUND_END;
     ZM_NightfallCloseAll();
-	if(auto* boss=g_ZMSpecialController.Get())
-        if(auto* ze=boss->GetZEPlayer())ze->EndGlow();
 	g_NightfallWinnerTeam = iTeamNum;
 	g_NightfallWinnerUntil = g_flUniversalTime + 3.5f;
 	g_NightfallInfectionRemaining = 0;
