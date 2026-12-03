@@ -754,6 +754,9 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	// We disabled damage due to the delayed infection, restore
 	pVictimPawn->m_bTakesDamage(true);
 
+	// Keep the original local infection scream on each bite; the custom Workshop cue remains mode-start only.
+	pVictimPawn->EmitSound("zr.amb.scream");
+
 	ZM_StripAndGiveKnife(pVictimPawn);
 
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
@@ -802,7 +805,8 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 		pVictimPawn->Teleport(&origin, &rotation, &vec3_origin);
 	}
 
-	// Mother infection itself stays quiet; the mode-start path plays one global cue.
+	// Preserve the original scream on initial mother infection; the custom Workshop cue plays once globally at mode start.
+	pVictimPawn->EmitSound("zr.amb.scream");
 
 	// Mother uses the actual player-selected zombie model/attributes.
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
