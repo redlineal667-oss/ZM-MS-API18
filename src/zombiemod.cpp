@@ -413,9 +413,9 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
             if(buttons && (buttons[0]&IN_USE) && !(pawn->m_fFlags()&FL_ONGROUND))
             {
                 Vector velocity=pawn->m_vecAbsVelocity();
-                if(velocity.z < -80.0f)
+                if(velocity.z < -55.0f)
                 {
-                    velocity.z=-80.0f;
+                    velocity.z=-55.0f;
                     pawn->SetAbsVelocity(velocity);
                     pawn->m_vecAbsVelocity()=velocity;
                 }
@@ -1561,9 +1561,9 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 void ZM_OnRoundFreezeEnd(IGameEvent* pEvent)
 {
 	// Put this green warning on the same center-screen HUD channel as the countdown.
-	SendHudMessageAll(2, EHudPriority::InfectionCountdown,
+	SendHudMessageAll(3, EHudPriority::InfectionCountdown,
 		"<span color='#35F27A'>SAFE NOW - THE VIRUS HAS NOT SPREAD YET</span>");
-	CTimer::Create(2.0f, TIMERFLAG_MAP | TIMERFLAG_ROUND, []() {
+	CTimer::Create(3.0f, TIMERFLAG_MAP | TIMERFLAG_ROUND, []() {
 		if (g_ZMRoundState != EZMRoundState::ROUND_START)
 			return -1.0f;
 		ZM_StartInitialCountdown();
