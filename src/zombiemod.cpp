@@ -1078,7 +1078,12 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 	{
 		CEntityInstance* pFireInflictor = pInfo->m_hInflictor.Get();
 		const char* pszFireClass = pFireInflictor ? pFireInflictor->GetClassname() : "";
-		if (V_strncmp(pszFireClass, "inferno", 7) == 0)
+		CEntityInstance* pFireAbility = pInfo->m_hAbility.Get();
+		const char* pszAbilityClass = pFireAbility ? pFireAbility->GetClassname() : "";
+		const bool molotovSource = V_strncmp(pszFireClass, "inferno", 7) == 0 ||
+			V_strncmp(pszFireClass, "molotov", 7) == 0 ||
+			V_strncmp(pszAbilityClass, "weapon_molotov", 14) == 0;
+		if (molotovSource)
 		{
 			pInfo->m_flDamage = 0.f;
 			return true;
