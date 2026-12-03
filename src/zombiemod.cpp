@@ -715,9 +715,9 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 		}
 		// Count a successful bite in both the scoreboard score and kill column.
 		pAttackerController->AddScore(1);
-		if (auto* tracking = pAttackerController->m_pActionTrackingServices)
+		if (pAttackerController->m_pActionTrackingServices)
 		{
-			auto& stats = tracking->m_matchStats();
+			auto& stats = pAttackerController->m_pActionTrackingServices->m_matchStats();
 			stats.m_iKills = stats.m_iKills.Get() + 1;
 		}
 	}
