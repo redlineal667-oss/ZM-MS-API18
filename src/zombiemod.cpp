@@ -372,25 +372,11 @@ void ZM_SetupCTeams()
 			g_hTeamT = pTeam->GetHandle();
 }
 
-CConVar<bool> g_nightfallFog("zmms_fog",FCVAR_NONE,"Enable NIGHTFALL round fog",true);
-static CHandle<CBaseEntity> g_roundFog;
 static void ZM_NightfallStartRound();
 void ZM_OnRoundStart(IGameEvent* pEvent)
 {
 	g_ZMSpecialRound = ZMSpecialRound::NONE;
 	g_ZMSpecialController = CHandle<CCSPlayerController>();
-    if(auto* old=g_roundFog.Get()) old->AcceptInput("Kill");
-    if(g_nightfallFog.Get())
-    {
-        auto* keys=g_pEntitySystem->CreateEntityKeyValues();
-        keys->SetFloat("fogstart",250.0f);
-        keys->SetFloat("fogend",2600.0f);
-        keys->SetFloat("fogmaxopacity",0.38f);
-        keys->SetFloat("fogstrength",1.0f);
-        keys->SetColor("fogcolor",Color(82,64,98,255));
-        if(auto* fog=g_pEntitySystem->SpawnEntityByClassname<CBaseEntity>("env_gradient_fog",keys))
-        { g_roundFog=fog->GetHandle(); fog->AcceptInput("Enable"); }
-    }
     ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
     ZM_UserAudioAll("zmms.audio.round.start");
@@ -708,6 +694,8 @@ std::vector<SpawnPoint*> ZM_GetSpawns()
 
 void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pVictimController, bool bDontBroadcast)
 {
+	if (g_ZMRoundState == EZMRoundState::ROUND_END)
+		return;
 	// This can be null if the victim disconnected right before getting hit AND someone joined in their place immediately, thus replacing the controller
 	if (!pVictimController)
 		return;
@@ -716,15 +704,17 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	if (wasHuman)
 		pVictimController->SwitchTeam(CS_TEAM_T);
 
-	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController && pAttackerController->m_pInGameMoneyServices)
+	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController)
 	{
-		const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
-		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
-		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
-		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
-		// Infected humans count as one earned frag on the CS2 scoreboard.
+		if (pAttackerController->m_pInGameMoneyServices)
+		{
+			const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
+			const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
+			pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
+			ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
+		}
+		// Award the infecting zombie one scoreboard point even if wallet services are unavailable.
 		pAttackerController->AddScore(1);
-		// Infection rewards are silent; the victim receives the infection HUD instead.
 	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
 
@@ -759,7 +749,10 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	// We disabled damage due to the delayed infection, restore
 	pVictimPawn->m_bTakesDamage(true);
 
-	pVictimPawn->EmitSound("zr.amb.scream");
+	if (g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
+		ZM_UserAudioAll("zmms.audio.infection");
+	else
+		pVictimPawn->EmitSound("zr.amb.scream");
 
 	ZM_StripAndGiveKnife(pVictimPawn);
 
@@ -809,7 +802,10 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 		pVictimPawn->Teleport(&origin, &rotation, &vec3_origin);
 	}
 
-	pVictimPawn->EmitSound("zr.amb.scream");
+	if (g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
+		ZM_UserAudioAll("zmms.audio.infection");
+	else
+		pVictimPawn->EmitSound("zr.amb.scream");
 
 	// Mother uses the actual player-selected zombie model/attributes.
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
