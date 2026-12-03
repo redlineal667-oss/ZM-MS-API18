@@ -1062,11 +1062,12 @@ void ZM_InitialInfection()
 	g_NightfallInfectionRemaining = 0;
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
 	if (swarm) { g_ZMSpecialRound = ZMSpecialRound::SWARM; g_bRespawnEnabled=false; }
-    if (motherCount > 0)
-        ZM_UserAudioAll("zr.amb.scream");
 	if (motherCount > 0)
+	{
+		ZM_UserAudioAll("zr.amb.scream");
 		ZM_NightfallAnnounceOutbreak(swarm ? "SWARM INFECTION HAS STARTED!" : plague ? "MULTIPLE INFECTION HAS STARTED!" : "INFECTION HAS STARTED!!!",
 			(swarm || plague) ? nullptr : firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
+	}
     // Play eight-second segments of the supplied 3-minute fight track.
     // Round-scoped timers stop re-triggering on round end or map change.
     if(g_cvarZMUserFightMusic.Get() && g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
