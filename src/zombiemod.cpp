@@ -408,19 +408,8 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
     });
     CTimer::Create(42.0f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
         if(g_ZMRoundState==EZMRoundState::ROUND_END)return -1.0f;
-        if(g_ZMRoundState==EZMRoundState::POST_INFECTION && g_cvarZMUserAudio.Get())
-        {
-            for(int slot=0;slot<GetGlobals()->maxClients;slot++)
-            {
-                auto* player=CCSPlayerController::FromSlot(slot);
-                if(player && player->IsConnected() && player->m_iTeamNum()==CS_TEAM_T &&
-                   player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive() && !player->IsBot())
-                {
-                    CSingleRecipientFilter recipient(player->GetPlayerSlot());
-                    player->GetPlayerPawn()->EmitSoundFilter(recipient,"zmms.audio.ambience");
-                }
-            }
-        }
+        if(g_ZMRoundState==EZMRoundState::POST_INFECTION)
+            ZM_UserAudioAll("zmms.audio.ambience");
         return 42.0f;
     });
     // Persistent round count for active humans/zombies; spectators do not count.
@@ -721,9 +710,14 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
 		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
 		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
-		// Infected humans count as one earned frag on the CS2 scoreboard.
+		// Count a successful bite in both the scoreboard score and kill column.
 		pAttackerController->AddScore(1);
-		// Infection rewards are silent; the victim receives the infection HUD instead.
+		if (auto* tracking = pAttackerController->m_pActionTrackingServices)
+		{
+			auto& stats = tracking->m_matchStats();
+			stats.m_iKills = stats.m_iKills.Get() + 1;
+		}
+		// Keep infection audio on the mode-start cue; individual bites stay silent.
 	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
 
@@ -1512,16 +1506,29 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 		return;
 
 	ZMMS_RewardKill(pEvent);
-	ZM_CheckTeamWinConditions(pVictimPawn->m_iTeamNum() == CS_TEAM_T ? CS_TEAM_CT : CS_TEAM_T);
+	const int victimTeam = pVictimPawn->m_iTeamNum();
+	ZM_CheckTeamWinConditions(victimTeam == CS_TEAM_T ? CS_TEAM_CT : CS_TEAM_T);
 
-	if (pVictimPawn->m_iTeamNum() == CS_TEAM_T && g_ZMRoundState == EZMRoundState::POST_INFECTION)
+	if (victimTeam == CS_TEAM_T && g_ZMRoundState == EZMRoundState::POST_INFECTION)
+	{
 		pVictimPawn->EmitSound("zr.amb.zombie_die");
+		// Recheck after the engine has finished marking the pawn dead. This catches
+		// the last zombie even if the immediate death-event check ran too early.
+		CTimer::Create(0.1f, TIMERFLAG_MAP, []() {
+			if (g_ZMRoundState != EZMRoundState::ROUND_END && !ZM_IsTeamAlive(CS_TEAM_T))
+			{
+				g_bRespawnEnabled = false;
+				ZM_EndRound(CS_TEAM_CT);
+			}
+			return -1.0f;
+		});
+	}
 
-	// respawn player
+	// A dead zombie must not respawn after the round has ended.
 	CHandle<CCSPlayerController> handle = pVictimController->GetHandle();
 	CTimer::Create(g_cvarZMRespawnDelay.Get() < 0.0f ? 2.0f : g_cvarZMRespawnDelay.Get(), TIMERFLAG_MAP | TIMERFLAG_ROUND, [handle]() {
 		CCSPlayerController* pController = (CCSPlayerController*)handle.Get();
-		if (!pController || !g_bRespawnEnabled || pController->m_iTeamNum < CS_TEAM_T)
+		if (!pController || g_ZMRoundState == EZMRoundState::ROUND_END || !g_bRespawnEnabled || pController->m_iTeamNum < CS_TEAM_T)
 			return -1.0f;
 		pController->Respawn();
 		return -1.0f;
