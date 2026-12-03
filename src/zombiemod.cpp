@@ -199,6 +199,9 @@ static void ZM_NightfallOnClientJoin(int slot);
 static float ZM_SpecialItemThink();
 static bool g_ZMUnlimitedClip[MAX_PLAYERS]{};
 static bool g_ZMNoRecoil[MAX_PLAYERS]{};
+// Kevlar bite reserve: one zombie bite consumes 50 armor points, so 100 armor
+// absorbs two bites and the next bite infects. Capped at the requested 250.
+static int g_ZMKevlarPoints[MAX_PLAYERS]{};
 // NIGHTFALL V5.7: prevent changing free loadout more than once per round.
 static bool g_ZMRifleChosen[MAX_PLAYERS]{};
 static bool g_ZMPistolChosen[MAX_PLAYERS]{};
@@ -647,6 +650,8 @@ std::vector<SpawnPoint*> ZM_GetSpawns()
 
 void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pVictimController, bool bDontBroadcast)
 {
+	if (g_ZMRoundState == EZMRoundState::ROUND_END)
+		return;
 	// This can be null if the victim disconnected right before getting hit AND someone joined in their place immediately, thus replacing the controller
 	if (!pVictimController)
 		return;
@@ -654,6 +659,12 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	const bool wasHuman = pVictimController->m_iTeamNum() == CS_TEAM_CT;
 	if (wasHuman)
 		pVictimController->SwitchTeam(CS_TEAM_T);
+	if (wasHuman)
+	{
+		const int victimSlot = pVictimController->GetPlayerSlot();
+		if (victimSlot >= 0 && victimSlot < MAX_PLAYERS)
+			g_ZMKevlarPoints[victimSlot] = 0;
+	}
 
 	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController && pAttackerController->m_pInGameMoneyServices)
 	{
@@ -1057,6 +1068,11 @@ void ZM_StartInitialCountdown()
 
 bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPawn, bool bNotAlive)
 {
+	if (g_ZMRoundState == EZMRoundState::ROUND_END)
+	{
+		pInfo->m_flDamage = 0.f;
+		return true;
+	}
 	CCSPlayerPawn* pAttackerPawn = (CCSPlayerPawn*)pInfo->m_hAttacker.Get();
 
 	if (!(pAttackerPawn && pVictimPawn && pAttackerPawn->IsPawn() && pVictimPawn->IsPawn()))
@@ -1064,6 +1080,15 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 	
 	CCSPlayerController* pAttackerController = CCSPlayerController::FromPawn(pAttackerPawn);
 	CCSPlayerController* pVictimController = CCSPlayerController::FromPawn(pVictimPawn);
+	if (!pVictimController || !pAttackerController) return false;
+	CEntityInstance* pInflictor = pInfo->m_hInflictor.Get();
+	const char* pszInflictorClass = pInflictor ? pInflictor->GetClassname() : "";
+	const bool bInferno = V_strncmp(pszInflictorClass, "inferno", 7) == 0;
+	if (bInferno && pVictimPawn->m_iTeamNum() == CS_TEAM_CT)
+	{
+		pInfo->m_flDamage = 0.f;
+		return true;
+	}
 
 	if (bNotAlive)
 	{
@@ -1079,7 +1104,15 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 					static_cast<float>(pVictimPawn->m_iHealth() + 2000));
 				return false; // let the game register the actual knife death
 			}
-			char msg[256];
+			const int victimSlot = pVictimController->GetPlayerSlot();
+			if (victimSlot >= 0 && victimSlot < MAX_PLAYERS && g_ZMKevlarPoints[victimSlot] > 0)
+			{
+				g_ZMKevlarPoints[victimSlot] = std::max(0, g_ZMKevlarPoints[victimSlot] - 50);
+				ClientPrint(pVictimController, HUD_PRINTTALK,
+					ZM_PREFIX "Kevlar absorbed the bite. Armor remaining: %d/250.",
+					g_ZMKevlarPoints[victimSlot]);
+				return true;
+			}
 
 			int times = 1;
 			ZEPlayer* pPlayer = pVictimController->GetZEPlayer();
@@ -1915,6 +1948,7 @@ static void ZM_NightfallOnClientJoin(int slot)
     g_NightfallPage[slot]=0;
     g_ZMUnlimitedClip[slot]=false;
     g_ZMNoRecoil[slot]=false;
+    g_ZMKevlarPoints[slot]=0;
     g_ZMRifleChosen[slot]=false;
     g_ZMPistolChosen[slot]=false;
     g_ZMAdrenalineUsed[slot]=0;
@@ -2261,6 +2295,7 @@ static void ZM_NightfallStartRound()
         g_NightfallInfectionEpoch[i]++;
         g_ZMUnlimitedClip[i]=false;
         g_ZMNoRecoil[i]=false;
+        g_ZMKevlarPoints[i]=0;
         g_ZMRifleChosen[i]=false;
         g_ZMPistolChosen[i]=false;
         g_ZMAdrenalineUsed[i]=0;
@@ -2584,7 +2619,16 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
         else if(num==6)
         {
             auto* services=pawn->m_pItemServices();
-            if(services)success=services->GiveNamedItem("item_kevlar")!=nullptr;
+            if(services && g_ZMKevlarPoints[slot] < 250)
+            {
+                const bool reserveReady = g_ZMKevlarPoints[slot] > 0 ||
+                    services->GiveNamedItem("item_kevlar") != nullptr;
+                if(reserveReady)
+                {
+                    g_ZMKevlarPoints[slot]=std::min(250,g_ZMKevlarPoints[slot]+100);
+                    success=true;
+                }
+            }
         }
     }
     else
