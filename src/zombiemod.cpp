@@ -200,6 +200,7 @@ static void ZM_UserAudioOne(CCSPlayerController* player,const char* event)
 
 // HUD state belongs to the server, not client Panorama. Round timers own the countdown.
 static int g_NightfallInfectionRemaining = 0;
+static float g_NightfallSafeUntil = 0.f;
 static int g_NightfallWinnerTeam = CS_TEAM_NONE;
 static int g_NightfallLastStatusTick = -1;
 static float g_NightfallOutbreakUntil = 0.f;
@@ -1105,7 +1106,12 @@ void ZM_StartInitialCountdown()
 
 	int iRand = rand();
 	auto iSecondsElapsed = std::make_shared<int>(0);
-	CTimer::Create(0.0f, TIMERFLAG_MAP | TIMERFLAG_ROUND, [iRand, iSecondsElapsed]() {
+    g_NightfallInfectionRemaining=0;
+    g_NightfallSafeUntil=g_flUniversalTime+3.0f;
+    g_NightfallLastStatusTick=-1;
+    if(g_cvarZMInfectCountdown.Get() && !ZM_NightfallReady())
+        SendHudMessageAll(3,EHudPriority::InfectionCountdown,"<span color='#65FF75'>SAFE NOW - THE VIRUS HAS NOT SPREAD YET</span>");
+	CTimer::Create(3.0f, TIMERFLAG_MAP | TIMERFLAG_ROUND, [iRand, iSecondsElapsed]() {
 		if (g_ZMRoundState != EZMRoundState::ROUND_START)
 			return -1.0f;
 
@@ -1114,10 +1120,14 @@ void ZM_StartInitialCountdown()
 		g_NightfallInfectionRemaining = std::max(0, g_iInfectionCountDown);
         g_NightfallLastStatusTick = -1;
         if (g_iInfectionCountDown > 0) ZM_NightfallPushHud();
-        // This event is supplied by the mounted NIGHTFALL sound-event source.
-        // It resolves to CS2's stock counter_beep sound and needs no extra clips.
+        // Play the user-supplied numbered clip matching the current second.
         if(g_iInfectionCountDown>=1 && g_iInfectionCountDown<=10)
-            ZM_UserCountdownAudioAll("zmms.audio.countdown");
+        {
+            std::string event="zmms.audio.countdown_";
+            if(g_iInfectionCountDown<10) event+="0";
+            event+=std::to_string(g_iInfectionCountDown);
+            ZM_UserCountdownAudioAll(event.c_str());
+        }
 
 		if (g_iInfectionCountDown <= 0)
 		{
@@ -2216,7 +2226,7 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
     const char* styleNames[]={"view-human","view-zombie","view-categories","view-rifles","view-extra","view-pistols","view-human-items","view-zombie-items","view-classes","view-profile"};
     for(int j=0;j<10;j++)ui->SetHasClass("MenuRoot",styleNames[j],pageForStyle==pageTypes[j],p);
     ui->SetHasClass("NightfallScreen","menu-open",opened,p);
-    ui->SetHasClass("MenuHintRoot","visible",!opened,p);
+    ui->SetHasClass("MenuHintRoot","visible",!opened && p->GetPlayerPawn() && p->GetPlayerPawn()->IsAlive(),p);
     ui->SetInputCaptureEnabled(opened,p);
     if(!opened)return;
     const int count=ZM_NightfallCount(page,p);
@@ -2339,6 +2349,7 @@ static void ZM_NightfallPushHud()
         if(p->m_iTeamNum()==CS_TEAM_CT) humans++;
         else if(p->m_iTeamNum()==CS_TEAM_T) zombies++;
     }
+    const bool safePeriod=g_ZMRoundState==EZMRoundState::ROUND_START && g_flUniversalTime<g_NightfallSafeUntil;
     const bool countdown=g_cvarZMInfectCountdown.Get() &&
         g_ZMRoundState==EZMRoundState::ROUND_START && g_NightfallInfectionRemaining>0;
     const bool outbreak=g_ZMRoundState==EZMRoundState::POST_INFECTION && g_flUniversalTime>=g_NightfallOutbreakShowAt && g_flUniversalTime<g_NightfallOutbreakUntil;
@@ -2361,17 +2372,18 @@ static void ZM_NightfallPushHud()
                 (subject->m_iTeamNum()==CS_TEAM_T?"Zombie":"Human")+" | Money: $"+std::to_string(cash);
             ui->SetDialogVariableString("MoneyHudValue","walletMoney",line,player);
         }
-        ui->SetHasClass("MenuHintRoot","visible",g_ZMMenu[i]==EZMMenu::Closed,player);
+        ui->SetHasClass("MenuHintRoot","visible",g_ZMMenu[i]==EZMMenu::Closed && player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive(),player);
         ui->SetDialogVariableString("HumanCountText","humans","HUMANS: "+std::to_string(humans),player);
         ui->SetDialogVariableString("ZombieCountText","zombies","ZOMBIES: "+std::to_string(zombies),player);
-        const bool shown=countdown || outbreak;
+        const bool shown=safePeriod || countdown || outbreak;
         ui->SetHasClass("CompactCountdownRoot","visible",shown,player);
+        ui->SetHasClass("CompactCountdownRoot","safe-now",safePeriod && !outbreak,player);
         ui->SetHasClass("CompactCountdownRoot","outbreak-started",outbreak,player);
         ui->SetHasClass("CompactCountdownRoot","zombies-win",false,player);
         ui->SetHasClass("CompactCountdownRoot","humans-win",false,player);
         if(shown)
         {
-            const std::string msg=outbreak?
+            const std::string msg=safePeriod ? "SAFE NOW - THE VIRUS HAS NOT SPREAD YET" : outbreak?
                 (g_NightfallOutbreakLead + (g_NightfallOutbreakPlayer.empty() ? "" : "\n") + g_NightfallOutbreakPlayer) :
                 "INFECTION IN "+std::to_string(g_NightfallInfectionRemaining)+"s";
             ui->SetDialogVariableString("CompactCountdownText","countdown",msg,player);
@@ -2409,7 +2421,7 @@ static void ZM_NightfallClose(CCSPlayerController* p)
         auto* ui=g_hNightfallLayout.Get();
         ui->SetHasClass("MenuRoot","opened",false,p);
         ui->SetHasClass("NightfallScreen","menu-open",false,p);
-        ui->SetHasClass("MenuHintRoot","visible",true,p);
+        ui->SetHasClass("MenuHintRoot","visible",p->GetPlayerPawn() && p->GetPlayerPawn()->IsAlive(),p);
         ui->SetInputCaptureEnabled(false,p);
     }
 }
@@ -2440,6 +2452,7 @@ static void ZM_NightfallClick(CCSPlayerController* p,CCSCustomHudLayout* layout,
 static void ZM_NightfallStartRound()
 {
     g_NightfallInfectionRemaining=0;
+    g_NightfallSafeUntil=0.f;
     g_NightfallWinnerTeam=CS_TEAM_NONE;
     g_NightfallWinnerUntil=0.f;
     g_NightfallOutbreakUntil=0.f;
@@ -2493,7 +2506,7 @@ static void ZM_NightfallStartRound()
             // Default CS2 round winner banner only.
             ui->SetHasClass("InfectedRoot","visible",false,player);
             ui->SetHasClass("HitBanner","visible",false,player);
-            ui->SetHasClass("MenuHintRoot","visible",true,player);
+            ui->SetHasClass("MenuHintRoot","visible",player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive(),player);
             ui->SetInputCaptureEnabled(false,player);
         }
     }
