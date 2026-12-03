@@ -396,9 +396,9 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
             if(buttons && (buttons[0]&IN_USE) && !(pawn->m_fFlags()&FL_ONGROUND))
             {
                 Vector velocity=pawn->m_vecAbsVelocity();
-                if(velocity.z < -120.0f)
+                if(velocity.z < -80.0f)
                 {
-                    velocity.z=-120.0f;
+                    velocity.z=-80.0f;
                     pawn->SetAbsVelocity(velocity);
                     pawn->m_vecAbsVelocity()=velocity;
                 }
@@ -1521,7 +1521,7 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 		// Recheck after the engine has finished marking the pawn dead. This catches
 		// the last zombie even if the immediate death-event check ran too early.
 		CTimer::Create(0.1f, TIMERFLAG_MAP, []() {
-			if (g_ZMRoundState != EZMRoundState::ROUND_END && !ZM_IsTeamAlive(CS_TEAM_T))
+			if (g_ZMRoundState != EZMRoundState::ROUND_END && !g_bRespawnEnabled && !ZM_IsTeamAlive(CS_TEAM_T))
 			{
 				g_bRespawnEnabled = false;
 				ZM_EndRound(CS_TEAM_CT);
@@ -1543,6 +1543,7 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 
 void ZM_OnRoundFreezeEnd(IGameEvent* pEvent)
 {
+	ClientPrintAll(HUD_PRINTTALK, "\\x04[SAFE NOW]\\x01 The virus has not spread yet.");
 	ZM_StartInitialCountdown();
 }
 
@@ -2253,7 +2254,7 @@ static void ZM_NightfallRefresh(CCSPlayerController* p)
         const bool locked=rifleLocked || pistolLocked || (page==EZMMenu::Vip && index>=2 && g_ZMRifleChosen[slot]);
         const std::string n=std::to_string(i+1);
         ui->SetDialogVariableString("OptionText"+n,"optionText"+n,
-            visible ? (locked ? "[LOCKED] " : "") + ZM_NightfallEntry(page,index,p) : "",p);
+            visible ? std::to_string(i+1)+". "+(locked ? "[LOCKED] " : "") + ZM_NightfallEntry(page,index,p) : "",p);
         ui->SetHasClass("OptionButton"+n,"hidden",!visible,p);
         ui->SetHasClass("OptionButton"+n,"chosen",locked,p);
         ui->SetHasClass("OptionButton"+n,"disabled",locked,p);
