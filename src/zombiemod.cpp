@@ -1110,7 +1110,9 @@ void ZM_StartInitialCountdown()
     g_NightfallSafeUntil=g_flUniversalTime+3.0f;
     g_NightfallLastStatusTick=-1;
     if(g_cvarZMInfectCountdown.Get() && !ZM_NightfallReady())
+    {
         SendHudMessageAll(3,EHudPriority::InfectionCountdown,"<span color='#65FF75'>SAFE NOW - THE VIRUS HAS NOT SPREAD YET</span>");
+    }
 	CTimer::Create(3.0f, TIMERFLAG_MAP | TIMERFLAG_ROUND, [iRand, iSecondsElapsed]() {
 		if (g_ZMRoundState != EZMRoundState::ROUND_START)
 			return -1.0f;
