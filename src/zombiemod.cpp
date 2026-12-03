@@ -946,7 +946,7 @@ void ZM_InitialInfection()
 				g_ZMSpecialController = chosen->GetHandle();
 				g_ZMSpecialRound = roll == 0 ? ZMSpecialRound::DEMON :
 					(roll == 1 ? ZMSpecialRound::NEMESIS : ZMSpecialRound::GHOUL);
-				g_bRespawnEnabled = false;
+				g_bRespawnEnabled = g_ZMSpecialRound != ZMSpecialRound::GHOUL;
                 pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
                 ZM_UserAudioAll("zmms.audio.infection");
@@ -1521,7 +1521,7 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 		// Recheck after the engine has finished marking the pawn dead. This catches
 		// the last zombie even if the immediate death-event check ran too early.
 		CTimer::Create(0.1f, TIMERFLAG_MAP, []() {
-			if (g_ZMRoundState != EZMRoundState::ROUND_END && !g_bRespawnEnabled && !ZM_IsTeamAlive(CS_TEAM_T))
+			if (g_ZMRoundState != EZMRoundState::ROUND_END && (!g_bRespawnEnabled || g_ZMSpecialRound != ZMSpecialRound::NONE) && !ZM_IsTeamAlive(CS_TEAM_T))
 			{
 				g_bRespawnEnabled = false;
 				ZM_EndRound(CS_TEAM_CT);
@@ -1588,7 +1588,7 @@ bool ZM_CheckTeamWinConditions(int iTeamNum)
 		ZM_EndRound(CS_TEAM_CT);
 		return true;
 	}
-	if (iTeamNum == CS_TEAM_CT && g_bRespawnEnabled)
+	if (iTeamNum == CS_TEAM_CT && g_bRespawnEnabled && g_ZMSpecialRound == ZMSpecialRound::NONE)
 		return false;
 
 	// check the opposite team
