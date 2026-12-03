@@ -1543,7 +1543,7 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 
 void ZM_OnRoundFreezeEnd(IGameEvent* pEvent)
 {
-	ClientPrintAll(HUD_PRINTTALK, "\\x04[SAFE NOW]\\x01 The virus has not spread yet.");
+	ClientPrintAll(HUD_PRINTTALK, "\x04[SAFE NOW]\x01 The virus has not spread yet.");
 	ZM_StartInitialCountdown();
 }
 
