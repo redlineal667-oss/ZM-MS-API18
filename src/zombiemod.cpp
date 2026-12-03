@@ -704,12 +704,15 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 			g_ZMKevlarPoints[victimSlot] = 0;
 	}
 
-	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController && pAttackerController->m_pInGameMoneyServices)
+	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController)
 	{
-		const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
-		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
-		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
-		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
+		if (pAttackerController->m_pInGameMoneyServices)
+		{
+			const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
+			const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
+			pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
+			ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
+		}
 		// Count a successful bite in both the scoreboard score and kill column.
 		pAttackerController->AddScore(1);
 		if (auto* tracking = pAttackerController->m_pActionTrackingServices)
@@ -717,7 +720,6 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 			auto& stats = tracking->m_matchStats();
 			stats.m_iKills = stats.m_iKills.Get() + 1;
 		}
-		// Keep infection audio on the mode-start cue; individual bites stay silent.
 	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
 
