@@ -1073,6 +1073,17 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 		pInfo->m_flDamage = 0.f;
 		return true;
 	}
+	// Fire ticks may be attributed to the world after a molotov lands.
+	if (pInfo && pVictimPawn && pVictimPawn->m_iTeamNum() == CS_TEAM_CT)
+	{
+		CEntityInstance* pFireInflictor = pInfo->m_hInflictor.Get();
+		const char* pszFireClass = pFireInflictor ? pFireInflictor->GetClassname() : "";
+		if (V_strncmp(pszFireClass, "inferno", 7) == 0)
+		{
+			pInfo->m_flDamage = 0.f;
+			return true;
+		}
+	}
 	CCSPlayerPawn* pAttackerPawn = (CCSPlayerPawn*)pInfo->m_hAttacker.Get();
 
 	if (!(pAttackerPawn && pVictimPawn && pAttackerPawn->IsPawn() && pVictimPawn->IsPawn()))
@@ -1081,14 +1092,6 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 	CCSPlayerController* pAttackerController = CCSPlayerController::FromPawn(pAttackerPawn);
 	CCSPlayerController* pVictimController = CCSPlayerController::FromPawn(pVictimPawn);
 	if (!pVictimController || !pAttackerController) return false;
-	CEntityInstance* pInflictor = pInfo->m_hInflictor.Get();
-	const char* pszInflictorClass = pInflictor ? pInflictor->GetClassname() : "";
-	const bool bInferno = V_strncmp(pszInflictorClass, "inferno", 7) == 0;
-	if (bInferno && pVictimPawn->m_iTeamNum() == CS_TEAM_CT)
-	{
-		pInfo->m_flDamage = 0.f;
-		return true;
-	}
 
 	if (bNotAlive)
 	{
