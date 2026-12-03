@@ -63,7 +63,7 @@ void ZM_ResetHumanModelCache();
 bool ZM_IsTeamAlive(int iTeamNum);
 
 EZMRoundState g_ZMRoundState = EZMRoundState::ROUND_START;
-static bool g_bRespawnEnabled = true;
+static bool g_bRespawnEnabled = false;
 static CHandle<CBaseEntity> g_hRespawnToggler;
 static CHandle<CTeam> g_hTeamCT;
 static CHandle<CTeam> g_hTeamT;
@@ -202,6 +202,9 @@ static void ZM_NightfallOnClientJoin(int slot);
 static float ZM_SpecialItemThink();
 static bool g_ZMUnlimitedClip[MAX_PLAYERS]{};
 static bool g_ZMNoRecoil[MAX_PLAYERS]{};
+// Kevlar bite reserve: one zombie bite consumes 50 armor points, so 100 armor
+// absorbs two bites and the next bite infects. Capped at the requested 250.
+static int g_ZMKevlarPoints[MAX_PLAYERS]{};
 // NIGHTFALL V5.7: prevent changing free loadout more than once per round.
 static bool g_ZMRifleChosen[MAX_PLAYERS]{};
 static bool g_ZMPistolChosen[MAX_PLAYERS]{};
@@ -694,6 +697,8 @@ std::vector<SpawnPoint*> ZM_GetSpawns()
 
 void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pVictimController, bool bDontBroadcast)
 {
+	// No late bite, scripted infection, or delayed damage callback may alter a
+	// completed round. Initial infection still uses the separate mother path.
 	if (g_ZMRoundState == EZMRoundState::ROUND_END)
 		return;
 	// This can be null if the victim disconnected right before getting hit AND someone joined in their place immediately, thus replacing the controller
@@ -703,18 +708,22 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	const bool wasHuman = pVictimController->m_iTeamNum() == CS_TEAM_CT;
 	if (wasHuman)
 		pVictimController->SwitchTeam(CS_TEAM_T);
-
-	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController)
+	if (wasHuman)
 	{
-		if (pAttackerController->m_pInGameMoneyServices)
-		{
-			const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
-			const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
-			pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
-			ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
-		}
-		// Award the infecting zombie one scoreboard point even if wallet services are unavailable.
+		const int victimSlot = pVictimController->GetPlayerSlot();
+		if (victimSlot >= 0 && victimSlot < MAX_PLAYERS)
+			g_ZMKevlarPoints[victimSlot] = 0;
+	}
+
+	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController && pAttackerController->m_pInGameMoneyServices)
+	{
+		const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
+		const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
+		pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
+		ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
+		// Infected humans count as one earned frag on the CS2 scoreboard.
 		pAttackerController->AddScore(1);
+		// Infection rewards are silent; the victim receives the infection HUD instead.
 	}
 	ZM_CheckTeamWinConditions(CS_TEAM_T);
 
@@ -749,10 +758,9 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	// We disabled damage due to the delayed infection, restore
 	pVictimPawn->m_bTakesDamage(true);
 
-	if (g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
-		ZM_UserAudioAll("zmms.audio.infection");
-	else
-		pVictimPawn->EmitSound("zr.amb.scream");
+	// Play the mounted infection scream privately to each connected player so
+	// the outbreak cue is audible to everyone instead of only nearby clients.
+	ZM_UserAudioAll("zr.amb.scream");
 
 	ZM_StripAndGiveKnife(pVictimPawn);
 
@@ -802,10 +810,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 		pVictimPawn->Teleport(&origin, &rotation, &vec3_origin);
 	}
 
-	if (g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get())
-		ZM_UserAudioAll("zmms.audio.infection");
-	else
-		pVictimPawn->EmitSound("zr.amb.scream");
+	ZM_UserAudioAll("zr.amb.scream");
 
 	// Mother uses the actual player-selected zombie model/attributes.
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
@@ -1092,14 +1097,10 @@ void ZM_StartInitialCountdown()
 		g_NightfallInfectionRemaining = std::max(0, g_iInfectionCountDown);
         g_NightfallLastStatusTick = -1;
         if (g_iInfectionCountDown > 0) ZM_NightfallPushHud();
-        // Ten separate voice clips from countdown.zip; play exactly once
-        // as each native countdown tick lands. 8-bit originals are normalized
-        // into PCM16/44.1 kHz in the Workshop source package.
+        // This event is supplied by the mounted NIGHTFALL sound-event source.
+        // It resolves to CS2's stock counter_beep sound and needs no extra clips.
         if(g_iInfectionCountDown>=1 && g_iInfectionCountDown<=10)
-        {
-            const std::string sound="zmms.audio.countdown."+std::to_string(g_iInfectionCountDown);
-            ZM_UserAudioAll(sound.c_str());
-        }
+            ZM_UserAudioAll("zmms.audio.countdown");
 
 		if (g_iInfectionCountDown <= 0)
 		{
@@ -1126,6 +1127,28 @@ void ZM_StartInitialCountdown()
 
 bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPawn, bool bNotAlive)
 {
+	if (g_ZMRoundState == EZMRoundState::ROUND_END)
+	{
+		pInfo->m_flDamage = 0.f;
+		return true;
+	}
+	// CS2 may attribute lingering inferno damage to the world instead of its
+	// thrower, so filter fire before requiring a player attacker.
+	if (pInfo && pVictimPawn && pVictimPawn->m_iTeamNum() == CS_TEAM_CT)
+	{
+		CEntityInstance* pFireInflictor = pInfo->m_hInflictor.Get();
+		const char* pszFireClass = pFireInflictor ? pFireInflictor->GetClassname() : "";
+		CEntityInstance* pFireAbility = pInfo->m_hAbility.Get();
+		const char* pszAbilityClass = pFireAbility ? pFireAbility->GetClassname() : "";
+		const bool molotovSource = V_strncmp(pszFireClass, "inferno", 7) == 0 ||
+			V_strncmp(pszFireClass, "molotov", 7) == 0 ||
+			V_strncmp(pszAbilityClass, "weapon_molotov", 14) == 0;
+		if (molotovSource)
+		{
+			pInfo->m_flDamage = 0.f;
+			return true;
+		}
+	}
 	CCSPlayerPawn* pAttackerPawn = (CCSPlayerPawn*)pInfo->m_hAttacker.Get();
 
 	if (!(pAttackerPawn && pVictimPawn && pAttackerPawn->IsPawn() && pVictimPawn->IsPawn()))
@@ -1134,7 +1157,6 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 	CCSPlayerController* pAttackerController = CCSPlayerController::FromPawn(pAttackerPawn);
 	CCSPlayerController* pVictimController = CCSPlayerController::FromPawn(pVictimPawn);
     if (!pVictimController || !pAttackerController) return false;
-
 	if (bNotAlive)
 	{
 		const char* pszAbilityClass = pInfo->m_hAbility.Get() ? pInfo->m_hAbility.Get()->GetClassname() : "";
@@ -1151,6 +1173,15 @@ bool ZM_Hook_OnTakeDamage_Alive(CTakeDamageInfo* pInfo, CCSPlayerPawn* pVictimPa
 				return false; // let the game register the actual knife death
 			}
 			char msg[256];
+			const int victimSlot = pVictimController->GetPlayerSlot();
+			if (victimSlot >= 0 && victimSlot < MAX_PLAYERS && g_ZMKevlarPoints[victimSlot] > 0)
+			{
+				g_ZMKevlarPoints[victimSlot] = std::max(0, g_ZMKevlarPoints[victimSlot] - 50);
+				ClientPrint(pVictimController, HUD_PRINTTALK,
+					ZM_PREFIX "Kevlar absorbed the bite. Armor remaining: %d/250.",
+					g_ZMKevlarPoints[victimSlot]);
+				return true; // Kevlar blocks this bite; infection starts on the next.
+			}
 
 			int times = 1;
 			ZEPlayer* pPlayer = pVictimController->GetZEPlayer();
@@ -1532,7 +1563,18 @@ bool ZM_IsTeamAlive(int iTeamNum)
 // check whether a team has won the round, if so, end the round and incre score
 bool ZM_CheckTeamWinConditions(int iTeamNum)
 {
-	if (g_ZMRoundState == EZMRoundState::ROUND_END || (iTeamNum == CS_TEAM_CT && g_bRespawnEnabled) || (iTeamNum != CS_TEAM_T && iTeamNum != CS_TEAM_CT))
+	if (g_ZMRoundState == EZMRoundState::ROUND_END || (iTeamNum != CS_TEAM_T && iTeamNum != CS_TEAM_CT))
+		return false;
+
+	// If the final zombie dies, stop queued respawns before ending the round.
+	// This also protects against an older cfg setting a positive respawn delay.
+	if (iTeamNum == CS_TEAM_CT && !ZM_IsTeamAlive(CS_TEAM_T))
+	{
+		g_bRespawnEnabled = false;
+		ZM_EndRound(CS_TEAM_CT);
+		return true;
+	}
+	if (iTeamNum == CS_TEAM_CT && g_bRespawnEnabled)
 		return false;
 
 	// check the opposite team
@@ -1991,6 +2033,7 @@ static void ZM_NightfallOnClientJoin(int slot)
     g_NightfallPage[slot]=0;
     g_ZMUnlimitedClip[slot]=false;
     g_ZMNoRecoil[slot]=false;
+    g_ZMKevlarPoints[slot]=0;
     g_ZMRifleChosen[slot]=false;
     g_ZMPistolChosen[slot]=false;
     g_ZMAdrenalineUsed[slot]=0;
@@ -2375,6 +2418,7 @@ static void ZM_NightfallStartRound()
         g_NightfallInfectionEpoch[i]++;
         g_ZMUnlimitedClip[i]=false;
         g_ZMNoRecoil[i]=false;
+        g_ZMKevlarPoints[i]=0;
         g_ZMRifleChosen[i]=false;
         g_ZMPistolChosen[i]=false;
         g_ZMAdrenalineUsed[i]=0;
@@ -2706,7 +2750,16 @@ static void ZM_BuyItem(CCSPlayerController* p, bool zombie, int num)
         else if(num==6)
         {
             auto* services=pawn->m_pItemServices();
-            if(services)success=services->GiveNamedItem("item_kevlar")!=nullptr;
+			if(services && g_ZMKevlarPoints[slot] < 250)
+			{
+				const bool reserveReady = g_ZMKevlarPoints[slot] > 0 ||
+					services->GiveNamedItem("item_kevlar") != nullptr;
+				if(reserveReady)
+				{
+					g_ZMKevlarPoints[slot]=std::min(250,g_ZMKevlarPoints[slot]+100);
+					success=true;
+				}
+			}
         }
     }
     else
@@ -3422,3 +3475,4 @@ static void NightfallAccountBridge(const CCommandContext& context,const CCommand
 }
 static ConCommand s_NightfallAccountBridge("zmms_account_control",NightfallAccountBridge,
     "Nightfall server-side account integration",FCVAR_NONE);
+
