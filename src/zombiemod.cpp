@@ -758,10 +758,6 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	// We disabled damage due to the delayed infection, restore
 	pVictimPawn->m_bTakesDamage(true);
 
-	// Play the mounted infection scream privately to each connected player so
-	// the outbreak cue is audible to everyone instead of only nearby clients.
-	ZM_UserAudioAll("zr.amb.scream");
-
 	ZM_StripAndGiveKnife(pVictimPawn);
 
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
@@ -810,7 +806,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 		pVictimPawn->Teleport(&origin, &rotation, &vec3_origin);
 	}
 
-	ZM_UserAudioAll("zr.amb.scream");
+	// Mother infection itself stays quiet; the mode-start path plays one global cue.
 
 	// Mother uses the actual player-selected zombie model/attributes.
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
@@ -953,6 +949,7 @@ void ZM_InitialInfection()
 				g_bRespawnEnabled = false;
                 pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
+                ZM_UserAudioAll("zr.amb.scream");
                 if (roll == 0)
 				{
 					if (auto* ze = chosen->GetZEPlayer())
@@ -1065,6 +1062,8 @@ void ZM_InitialInfection()
 	g_NightfallInfectionRemaining = 0;
 	g_ZMRoundState = EZMRoundState::POST_INFECTION;
 	if (swarm) { g_ZMSpecialRound = ZMSpecialRound::SWARM; g_bRespawnEnabled=false; }
+    if (motherCount > 0)
+        ZM_UserAudioAll("zr.amb.scream");
 	if (motherCount > 0)
 		ZM_NightfallAnnounceOutbreak(swarm ? "SWARM INFECTION HAS STARTED!" : plague ? "MULTIPLE INFECTION HAS STARTED!" : "INFECTION HAS STARTED!!!",
 			(swarm || plague) ? nullptr : firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
@@ -2955,7 +2954,7 @@ static void ZM_NightfallClick(CCSPlayerController* p,CCSCustomHudLayout* layout,
     }
 }
 CON_COMMAND_CHAT(flashlight,"- Toggle your flashlight") {
-    if(!ZM_Valid(player) || !g_cvarFlashLightEnable.Get() || !player->GetPlayerPawn() || !player->GetPlayerPawn()->IsAlive())return;
+    if(!ZM_Valid(player) || player->m_iTeamNum()!=CS_TEAM_CT || !g_cvarFlashLightEnable.Get() || !player->GetPlayerPawn() || !player->GetPlayerPawn()->IsAlive())return;
     if(auto* ze=player->GetZEPlayer())
     {
         if(!ze->GetFlashLight())ze->SpawnFlashLight();
@@ -3327,6 +3326,7 @@ CON_COMMAND_CHAT_FLAGS(zminfect, "- Infect a player", ADMFLAG_GENERIC)
 			g_bRespawnEnabled = false;
 
 		g_ZMRoundState = EZMRoundState::POST_INFECTION;
+        ZM_UserAudioAll("zr.amb.scream");
 		// Admin-triggered first infections get the same red announcement.
 		if (iNumClients > 0)
 		{
