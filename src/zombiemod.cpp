@@ -945,7 +945,7 @@ void ZM_InitialInfection()
 				g_bRespawnEnabled = false;
                 pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
-                ZM_UserAudioAll("zr.amb.scream");
+                ZM_UserAudioAll("zmms.audio.infection");
                 if (roll == 0)
 				{
 					if (auto* ze = chosen->GetZEPlayer())
@@ -1060,7 +1060,7 @@ void ZM_InitialInfection()
 	if (swarm) { g_ZMSpecialRound = ZMSpecialRound::SWARM; g_bRespawnEnabled=false; }
 	if (motherCount > 0)
 	{
-		ZM_UserAudioAll("zr.amb.scream");
+		ZM_UserAudioAll("zmms.audio.infection");
 		ZM_NightfallAnnounceOutbreak(swarm ? "SWARM INFECTION HAS STARTED!" : plague ? "MULTIPLE INFECTION HAS STARTED!" : "INFECTION HAS STARTED!!!",
 			(swarm || plague) ? nullptr : firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
 	}
@@ -3336,7 +3336,7 @@ CON_COMMAND_CHAT_FLAGS(zminfect, "- Infect a player", ADMFLAG_GENERIC)
 			g_bRespawnEnabled = false;
 
 		g_ZMRoundState = EZMRoundState::POST_INFECTION;
-        ZM_UserAudioAll("zr.amb.scream");
+        ZM_UserAudioAll("zmms.audio.infection");
 		// Admin-triggered first infections get the same red announcement.
 		if (iNumClients > 0)
 		{
