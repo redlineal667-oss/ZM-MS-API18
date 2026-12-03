@@ -169,6 +169,23 @@ static void ZM_UserAudioAll(const char* event)
         }
     }
 }
+// Countdown sound remains enabled when the Panorama menu toggle is off.
+static void ZM_UserCountdownAudioAll(const char* event)
+{
+    if(!g_cvarZMUserAudio.Get() || !GetGlobals())return;
+    for(int i=0;i<GetGlobals()->maxClients;i++)
+    {
+        auto* player=CCSPlayerController::FromSlot(i);
+        if(!player || !player->IsConnected() || player->IsBot())continue;
+        auto* pawn=player->GetPlayerPawn();
+        if(pawn)
+        {
+            CSingleRecipientFilter recipient(player->GetPlayerSlot());
+            pawn->EmitSoundFilter(recipient,event);
+        }
+    }
+}
+
 static void ZM_UserAudioOne(CCSPlayerController* player,const char* event)
 {
     if(!player || !player->IsConnected() || !g_cvarZMUserAudio.Get() || !g_cvarZMNightfallWorkshop.Get())return;
@@ -1100,7 +1117,7 @@ void ZM_StartInitialCountdown()
         // This event is supplied by the mounted NIGHTFALL sound-event source.
         // It resolves to CS2's stock counter_beep sound and needs no extra clips.
         if(g_iInfectionCountDown>=1 && g_iInfectionCountDown<=10)
-            ZM_UserAudioAll("zmms.audio.countdown");
+            ZM_UserCountdownAudioAll("zmms.audio.countdown");
 
 		if (g_iInfectionCountDown <= 0)
 		{
@@ -1543,8 +1560,15 @@ void ZM_OnPlayerDeath(IGameEvent* pEvent)
 
 void ZM_OnRoundFreezeEnd(IGameEvent* pEvent)
 {
-	ClientPrintAll(HUD_PRINTTALK, "\x04[SAFE NOW]\x01 The virus has not spread yet.");
-	ZM_StartInitialCountdown();
+	// Put this green warning on the same center-screen HUD channel as the countdown.
+	SendHudMessageAll(2, EHudPriority::InfectionCountdown,
+		"<span color='#35F27A'>SAFE NOW - THE VIRUS HAS NOT SPREAD YET</span>");
+	CTimer::Create(2.0f, TIMERFLAG_MAP | TIMERFLAG_ROUND, []() {
+		if (g_ZMRoundState != EZMRoundState::ROUND_START)
+			return -1.0f;
+		ZM_StartInitialCountdown();
+		return -1.0f;
+	});
 }
 
 // there is probably a better way to check when time is running out...
