@@ -2052,6 +2052,7 @@ static bool ZM_IsMenuZombieClass(const std::shared_ptr<ZRClass>& cls)
     return V_stricmp(name, "MotherZombie") && V_stricmp(name, "DemonSpecial") &&
            V_stricmp(name, "NemesisSpecial") && V_stricmp(name, "GhoulSpecial");
 }
+int ZM_AccountRank(CCSPlayerController* p);
 static std::string ZM_PrettyClassName(const std::string& className)
 {
     if (className == "HumanClass1") return "Human";
