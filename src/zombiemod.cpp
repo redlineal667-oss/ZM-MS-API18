@@ -150,6 +150,7 @@ CConVar<bool> g_cvarZMFreeRoundGuns("zmms_free_round_guns", FCVAR_NONE, "Human r
 CConVar<int> g_cvarZMReserveAmmo("zmms_reserve_ammo", FCVAR_NONE, "Minimum firearm reserve ammunition granted on equip (0 disables)", 1111, true, 0, true, 9999);
 CConVar<bool> g_cvarZMRoundWinSounds("zmms_round_win_sounds", FCVAR_NONE, "Play the bundled distinct zombie/human victory sound events", true);
 CConVar<bool> g_cvarZMUserAudio("zmms_user_audio", FCVAR_NONE, "Play countdown and music from the mounted NIGHTFALL Workshop", true);
+CConVar<bool> g_cvarZMCountdownAudio("zmms_countdown_audio", FCVAR_NONE, "Play the mounted NIGHTFALL numbered 10-to-1 infection countdown clips.", true);
 CConVar<bool> g_cvarZMUserFightMusic("zmms_user_fight_music", FCVAR_NONE, "Play quiet round fighting music after infection", true);
 // Safe server-side emitter: every client hears a UI cue from their own pawn,
 // not a distant origin or a missing observer entity.
@@ -172,7 +173,7 @@ static void ZM_UserAudioAll(const char* event)
 // Countdown sound remains enabled when the Panorama menu toggle is off.
 static void ZM_UserCountdownAudioAll(const char* event)
 {
-    if(!g_cvarZMUserAudio.Get() || !GetGlobals())return;
+    if(!g_cvarZMCountdownAudio.Get() || !GetGlobals())return;
     for(int i=0;i<GetGlobals()->maxClients;i++)
     {
         auto* player=CCSPlayerController::FromSlot(i);
