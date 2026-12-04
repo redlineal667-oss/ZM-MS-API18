@@ -724,13 +724,7 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 
 	if (wasHuman && !bDontBroadcast && pAttackerController && pAttackerController != pVictimController)
 	{
-		if (pAttackerController->m_pInGameMoneyServices)
-		{
-			const int oldMoney = pAttackerController->m_pInGameMoneyServices->m_iAccount;
-			const int newMoney = std::clamp(oldMoney + g_cvarZMInfectReward.Get(),0,16000);
-			pAttackerController->m_pInGameMoneyServices->m_iAccount = newMoney;
-			ZMMS_RecordInfection(pAttackerController, newMoney-oldMoney);
-		}
+		ZMMS_RewardInfection(pAttackerController, g_cvarZMInfectReward.Get());
 		// Count a successful bite in both the scoreboard score and kill column.
 		pAttackerController->AddScore(1);
 		if (pAttackerController->m_pActionTrackingServices)

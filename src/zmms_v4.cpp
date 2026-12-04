@@ -43,6 +43,13 @@ void ZMMS_RecordInfection(CCSPlayerController* attacker,int reward)
     int slot=Slot(attacker);
     if(slot>=0) {g_round[slot].infections++;g_round[slot].earnings+=std::max(0,reward);}
 }
+int ZMMS_RewardInfection(CCSPlayerController* attacker,int amount)
+{
+    if(Slot(attacker)<0 || !attacker->m_pInGameMoneyServices) return 0;
+    const int earned=Reward(attacker,amount);
+    ZMMS_RecordInfection(attacker,earned);
+    return earned;
+}
 void ZMMS_RewardMother(CCSPlayerController* p)
 {
     int earned=Reward(p,zmms_mother_reward.Get());
