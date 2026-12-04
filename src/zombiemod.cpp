@@ -2052,14 +2052,59 @@ static bool ZM_IsMenuZombieClass(const std::shared_ptr<ZRClass>& cls)
     return V_stricmp(name, "MotherZombie") && V_stricmp(name, "DemonSpecial") &&
            V_stricmp(name, "NemesisSpecial") && V_stricmp(name, "GhoulSpecial");
 }
+static std::string ZM_PrettyClassName(const std::string& className)
+{
+    if (className == "HumanClass1") return "Human";
+    if (className == "HumanVIP") return "VIP Human";
+    if (className == "HumanAdmin") return "Admin Human";
+    if (className == "Rotwalker") return "Rotten Walker";
+    if (className == "ClassicZombie") return "Classic Zombie";
+    if (className == "RTXZombie") return "Ashen Horror";
+    if (className == "NightStalker") return "Night Stalker";
+    if (className == "Bulwark") return "Bone Bulwark";
+    if (className == "Wraith") return "Wraith";
+    if (className == "Plaguebearer") return "Plaguebearer";
+    if (className == "Berserker") return "Blood Berserker";
+    if (className == "SuperDemonVIP") return "[VIP] Super Demon";
+    if (className == "SuperDemonAdmin") return "[ADMIN] Super Demon";
+    if (className == "SuperDemonBoss") return "[BOSS] Super Demon";
+    if (className == "MotherZombie") return "Mother Zombie";
+    if (className == "DemonSpecial") return "Demon";
+    if (className == "NemesisSpecial") return "Nemesis";
+    if (className == "GhoulSpecial") return "Ghoul";
+    if (className == "SwarmSpecial") return "Swarm";
+    if (className.rfind("Human", 0) == 0 && className.size() > 5)
+        return className.substr(5);
+    return className.empty() ? "Human" : className;
+}
 static std::string ZM_LabelZombieClass(const std::shared_ptr<ZRClass>& cls, CCSPlayerController* p)
 {
-    std::string label = cls->szClassName;
-    if (label == "SuperDemonVIP") label = "[VIP] SUPERDEMON";
-    else if (label == "SuperDemonAdmin") label = "[ADMIN] SUPERDEMON II";
-    else if (label == "SuperDemonBoss") label = "[BOSS] SUPERDEMON III";
+    if (!cls) return "Zombie";
+    std::string label = ZM_PrettyClassName(cls->szClassName);
     if (p && !cls->IsApplicableTo(p)) label += " (LOCKED)";
     return label;
+}
+static std::string ZM_HudClassName(CCSPlayerController* p)
+{
+    if (!p) return "Human";
+    const bool zombie = p->m_iTeamNum() == CS_TEAM_T;
+    auto* ze = p->GetZEPlayer();
+    auto cls = ze ? ze->GetActiveZRClass() : nullptr;
+    if (!cls || cls->iTeam != p->m_iTeamNum())
+        return zombie ? "Zombie" : "Human";
+    return ZM_PrettyClassName(cls->szClassName);
+}
+static std::string ZM_HudRankName(CCSPlayerController* p)
+{
+    static const char* ranks[] = {"Player", "VIP", "Admin", "Guardian", "Boss", "Owner"};
+    const int role = ZM_AccountRank(p);
+    if (role > 0 && role < static_cast<int>(std::size(ranks)))
+        return ranks[role];
+    auto* ze = p ? p->GetZEPlayer() : nullptr;
+    if (ze && ze->IsAdminFlagSet(ADMFLAG_ROOT)) return "Owner";
+    if (ze && ze->IsAdminFlagSet(ADMFLAG_GENERIC)) return "Admin";
+    if (ze && ze->IsAdminFlagSet(ADMFLAG_CUSTOM1)) return "VIP";
+    return "Player";
 }
 
 static EZMMenu g_ZMMenu[MAX_PLAYERS] = {};
@@ -2365,10 +2410,9 @@ static void ZM_NightfallPushHud()
         ui->SetHasClass("MoneyHudRoot","visible",status,player);
         if(status)
         {
-            static const char* ranks[]={"Player","VIP","Admin","Guardian","Boss","Owner"};
             const int cash=subject->m_pInGameMoneyServices?static_cast<int>(subject->m_pInGameMoneyServices->m_iAccount):0;
-            std::string line=std::string("Rank: ")+ranks[ZM_AccountRank(subject)]+" | Class: "+
-                (subject->m_iTeamNum()==CS_TEAM_T?"Zombie":"Human")+" | Money: $"+std::to_string(cash);
+            std::string line=std::string("Rank: ")+ZM_HudRankName(subject)+" | Class: "+
+                ZM_HudClassName(subject)+" | Money: $"+std::to_string(cash);
             ui->SetDialogVariableString("MoneyHudValue","walletMoney",line,player);
         }
         ui->SetHasClass("MenuHintRoot","visible",g_ZMMenu[i]==EZMMenu::Closed && player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive(),player);
@@ -2625,7 +2669,8 @@ static void ZM_ShowMenu(CCSPlayerController* p, EZMMenu page)
 			{
 				if (!cls || !cls->bEnabled || !V_stricmp(cls->szClassName.c_str(), "MotherZombie")) continue;
 				if (++index > 8) break;
-				ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - %d HP, speed %.2f", index, cls->szClassName.c_str(), cls->iHealth, cls->flSpeed);
+				const std::string classLabel=ZM_LabelZombieClass(cls,p);
+				ClientPrint(p, HUD_PRINTTALK, " \x04!%d\x01 %s - %d HP, speed %.2f", index, classLabel.c_str(), cls->iHealth, cls->flSpeed);
 			}
 			if (!index) ClientPrint(p, HUD_PRINTTALK, ZM_PREFIX "No zombie classes available.");
 			break;
@@ -2876,7 +2921,8 @@ static void ZM_ChooseZombieClass(CCSPlayerController* p,int num)
                 return;
             }
             g_pUserPreferencesSystem->SetPreference(p->GetPlayerSlot(),ZOMBIE_CLASS_KEY_NAME,cls->szClassName.c_str());
-            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Selected %s for your next infection.",cls->szClassName.c_str());
+            const std::string classLabel=ZM_LabelZombieClass(cls,p);
+            ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Selected %s for your next infection.",classLabel.c_str());
             return;
         }
     }
@@ -3295,7 +3341,10 @@ CON_COMMAND_CHAT(zmclass, "<teamname/class name/number> - Find and select your Z
 
 			for (int i = 0; i < vecClasses.size(); i++)
 				if (vecClasses[i]->iTeam == team)
-					ClientPrint(player, HUD_PRINTTALK, "%i. %s", i + 1, vecClasses[i]->szClassName.c_str());
+				{
+					const std::string classLabel=ZM_PrettyClassName(vecClasses[i]->szClassName);
+					ClientPrint(player, HUD_PRINTTALK, "%i. %s", i + 1, classLabel.c_str());
+				}
 		}
 
 		ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Select a class using \x2!zclass <class name/number>");
@@ -3311,7 +3360,8 @@ CON_COMMAND_CHAT(zmclass, "<teamname/class name/number> - Find and select your Z
 		if (bClassMatches)
 		{
 			if (!V_stricmp(sClassName, "MotherZombie")) { ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Mother Zombie cannot be selected manually."); return; }
-			ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Your %s class is now set to \x10%s\x1.", pClass->iTeam == CS_TEAM_CT ? "Human" : "Zombie", sClassName);
+			const std::string classLabel=ZM_PrettyClassName(pClass->szClassName);
+			ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Your %s class is now set to \x10%s\x1.", pClass->iTeam == CS_TEAM_CT ? "Human" : "Zombie", classLabel.c_str());
 			g_pUserPreferencesSystem->SetPreference(iSlot, pClass->iTeam == CS_TEAM_CT ? HUMAN_CLASS_KEY_NAME : ZOMBIE_CLASS_KEY_NAME, sClassName);
 			return;
 		}
