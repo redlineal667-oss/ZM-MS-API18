@@ -964,7 +964,9 @@ void ZM_InitialInfection()
 				g_ZMSpecialController = chosen->GetHandle();
 				g_ZMSpecialRound = roll == 0 ? ZMSpecialRound::DEMON :
 					(roll == 1 ? ZMSpecialRound::NEMESIS : ZMSpecialRound::GHOUL);
-				g_bRespawnEnabled = g_ZMSpecialRound != ZMSpecialRound::GHOUL;
+				// Nemesis kills humans outright; prevent their queued round respawn.
+				g_bRespawnEnabled = g_ZMSpecialRound != ZMSpecialRound::GHOUL &&
+					g_ZMSpecialRound != ZMSpecialRound::NEMESIS;
                 pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
                 ZM_UserAudioAll("zmms.audio.infection");
