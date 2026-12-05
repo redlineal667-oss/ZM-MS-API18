@@ -8,6 +8,8 @@ on:
       - "AMBuildScript"
       - "configs/**"
       - ".github/workflows/zm-build.yml"
+permissions:
+  contents: write
 jobs:
   steamrt3:
     runs-on: ubuntu-latest
@@ -52,8 +54,20 @@ jobs:
           ambuild
           # Fail explicitly if a compiled binary was not produced.
           find package/cs2 -name 'cs2fixes.so' -print -quit | grep -q cs2fixes.so
-      - name: Upload compiled server files
-        uses: actions/upload-artifact@v4
+      - name: Package server ZIP
+        shell: bash
+        run: |
+          cd ZombieMod/build/package
+          zip -qr "$GITHUB_WORKSPACE/ZM-MS-ZombieMod-Linux-API18.zip" cs2
+          test -s "$GITHUB_WORKSPACE/ZM-MS-ZombieMod-Linux-API18.zip"
+      - name: Upload ZIP to draft GitHub release
+        uses: softprops/action-gh-release@v2
         with:
-          name: ZM-MS-ZombieMod-Linux-API18
-          path: ZombieMod/build/package/cs2/
+          tag_name: nightfall-v6-build-${{ github.run_id }}
+          target_commitish: ${{ github.sha }}
+          name: NIGHTFALL V6 server build ${{ github.run_number }}
+          body: "Staging Linux server ZIP for the NIGHTFALL native update. Workshop assets are not included."
+          draft: true
+          prerelease: true
+          files: ZM-MS-ZombieMod-Linux-API18.zip
+          fail_on_unmatched_files: true
