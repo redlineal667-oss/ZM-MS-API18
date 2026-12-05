@@ -171,6 +171,23 @@ static void ZM_UserAudioAll(const char* event)
     }
 }
 // Countdown sound remains enabled when the Panorama menu toggle is off.
+// Infection-start cue is independent of the Panorama menu toggle.
+static void ZM_InfectionAudioAll()
+{
+    if(!g_cvarZMUserAudio.Get() || !GetGlobals())return;
+    for(int i=0;i<GetGlobals()->maxClients;i++)
+    {
+        auto* player=CCSPlayerController::FromSlot(i);
+        if(!player || !player->IsConnected() || player->IsBot())continue;
+        auto* pawn=player->GetPlayerPawn();
+        if(pawn)
+        {
+            CSingleRecipientFilter recipient(player->GetPlayerSlot());
+            pawn->EmitSoundFilter(recipient,"zmms.audio.infection");
+        }
+    }
+}
+
 static void ZM_UserCountdownAudioAll(const char* event)
 {
     if(!g_cvarZMCountdownAudio.Get() || !GetGlobals())return;
@@ -965,7 +982,7 @@ void ZM_InitialInfection()
 					g_ZMSpecialRound != ZMSpecialRound::NEMESIS;
                 pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
-                ZM_UserAudioAll("zmms.audio.infection");
+                ZM_InfectionAudioAll();
                 if (roll == 0)
 				{
 					if (auto* ze = chosen->GetZEPlayer())
@@ -1080,7 +1097,7 @@ void ZM_InitialInfection()
 	if (swarm) { g_ZMSpecialRound = ZMSpecialRound::SWARM; g_bRespawnEnabled=false; }
 	if (motherCount > 0)
 	{
-		ZM_UserAudioAll("zmms.audio.infection");
+		ZM_InfectionAudioAll();
 		ZM_NightfallAnnounceOutbreak(swarm ? "SWARM INFECTION HAS STARTED!" : plague ? "MULTIPLE INFECTION HAS STARTED!" : "INFECTION HAS STARTED!!!",
 			(swarm || plague) ? nullptr : firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
 	}
@@ -3447,7 +3464,7 @@ CON_COMMAND_CHAT_FLAGS(zminfect, "- Infect a player", ADMFLAG_GENERIC)
 			g_bRespawnEnabled = false;
 
 		g_ZMRoundState = EZMRoundState::POST_INFECTION;
-        ZM_UserAudioAll("zmms.audio.infection");
+        ZM_InfectionAudioAll();
 		// Admin-triggered first infections get the same red announcement.
 		if (iNumClients > 0)
 		{
