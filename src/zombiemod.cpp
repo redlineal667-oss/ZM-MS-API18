@@ -960,7 +960,8 @@ void ZM_InitialInfection()
 				g_ZMSpecialRound = roll == 0 ? ZMSpecialRound::DEMON :
 					(roll == 1 ? ZMSpecialRound::NEMESIS : ZMSpecialRound::GHOUL);
 				// Nemesis kills humans outright; prevent their queued round respawn.
-				g_bRespawnEnabled = g_ZMSpecialRound != ZMSpecialRound::GHOUL &&
+				g_bRespawnEnabled = g_ZMSpecialRound != ZMSpecialRound::DEMON &&
+					g_ZMSpecialRound != ZMSpecialRound::GHOUL &&
 					g_ZMSpecialRound != ZMSpecialRound::NEMESIS;
                 pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
@@ -2078,10 +2079,24 @@ static std::string ZM_PrettyClassName(const std::string& className)
         return className.substr(5);
     return className.empty() ? "Human" : className;
 }
+static std::string ZM_ZombieTraitTags(const std::shared_ptr<ZRClass>& cls)
+{
+    if (!cls || cls->iTeam != CS_TEAM_T) return "";
+    std::string tags;
+    if (cls->flSpeed > 1.03f) tags += " [Speed]";
+    if (cls->iHealth > 3600) tags += " [HP]";
+    if (cls->flGravity < 0.99f) tags += " [JUMP]";
+    return tags;
+}
+static std::string ZM_ZombieClassDisplayName(const std::shared_ptr<ZRClass>& cls)
+{
+    if (!cls) return "Zombie";
+    return ZM_PrettyClassName(cls->szClassName) + ZM_ZombieTraitTags(cls);
+}
 static std::string ZM_LabelZombieClass(const std::shared_ptr<ZRClass>& cls, CCSPlayerController* p)
 {
     if (!cls) return "Zombie";
-    std::string label = ZM_PrettyClassName(cls->szClassName);
+    std::string label = ZM_ZombieClassDisplayName(cls);
     if (p && !cls->IsApplicableTo(p)) label += " (LOCKED)";
     return label;
 }
@@ -2093,7 +2108,7 @@ static std::string ZM_HudClassName(CCSPlayerController* p)
     auto cls = ze ? ze->GetActiveZRClass() : nullptr;
     if (!cls || cls->iTeam != p->m_iTeamNum())
         return zombie ? "Zombie" : "Human";
-    return ZM_PrettyClassName(cls->szClassName);
+    return zombie ? ZM_ZombieClassDisplayName(cls) : ZM_PrettyClassName(cls->szClassName);
 }
 static std::string ZM_HudRankName(CCSPlayerController* p)
 {
@@ -2405,8 +2420,10 @@ static void ZM_NightfallPushHud()
         auto* player=CCSPlayerController::FromSlot(i);
         if(!player || !player->IsConnected() || player->IsBot()) continue;
         const bool active=g_ZMRoundState!=EZMRoundState::ROUND_END;
-        auto* subject=player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive()?player:g_observed[i].Get();
-        const bool status=active && subject && subject->IsConnected() && subject->GetPlayerPawn() && subject->GetPlayerPawn()->IsAlive();
+        auto* pawn=player->GetPlayerPawn();
+        const int team=player->m_iTeamNum();
+        const bool status=pawn && pawn->IsAlive() && (team==CS_TEAM_CT || team==CS_TEAM_T);
+        auto* subject=status?player:nullptr;
         ui->SetHasClass("TeamCountRoot","visible",active,player);
         ui->SetHasClass("MoneyHudRoot","visible",status,player);
         if(status)
@@ -3343,7 +3360,8 @@ CON_COMMAND_CHAT(zmclass, "<teamname/class name/number> - Find and select your Z
 			for (int i = 0; i < vecClasses.size(); i++)
 				if (vecClasses[i]->iTeam == team)
 				{
-					const std::string classLabel=ZM_PrettyClassName(vecClasses[i]->szClassName);
+					const std::string classLabel=vecClasses[i]->iTeam==CS_TEAM_T ?
+						ZM_ZombieClassDisplayName(vecClasses[i]) : ZM_PrettyClassName(vecClasses[i]->szClassName);
 					ClientPrint(player, HUD_PRINTTALK, "%i. %s", i + 1, classLabel.c_str());
 				}
 		}
@@ -3361,7 +3379,8 @@ CON_COMMAND_CHAT(zmclass, "<teamname/class name/number> - Find and select your Z
 		if (bClassMatches)
 		{
 			if (!V_stricmp(sClassName, "MotherZombie")) { ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Mother Zombie cannot be selected manually."); return; }
-			const std::string classLabel=ZM_PrettyClassName(pClass->szClassName);
+			const std::string classLabel=pClass->iTeam==CS_TEAM_T ?
+				ZM_ZombieClassDisplayName(pClass) : ZM_PrettyClassName(pClass->szClassName);
 			ClientPrint(player, HUD_PRINTTALK, ZM_PREFIX "Your %s class is now set to \x10%s\x1.", pClass->iTeam == CS_TEAM_CT ? "Human" : "Zombie", classLabel.c_str());
 			g_pUserPreferencesSystem->SetPreference(iSlot, pClass->iTeam == CS_TEAM_CT ? HUMAN_CLASS_KEY_NAME : ZOMBIE_CLASS_KEY_NAME, sClassName);
 			return;
