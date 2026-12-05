@@ -97,6 +97,19 @@ public:
 	CCSPlayerPawn* GetPawn() { return reinterpret_cast<CCSPlayerPawn*>(__m_pChainEntity().GetObject()); }
 };
 
+class CBaseViewModel : public CBaseModelEntity
+{
+public:
+	DECLARE_SCHEMA_CLASS(CBaseViewModel);
+};
+
+class CCSPlayer_ViewModelServices : public CPlayerPawnComponent
+{
+public:
+	DECLARE_SCHEMA_CLASS(CCSPlayer_ViewModelServices);
+	SCHEMA_FIELD(CHandle<CBaseViewModel>, m_hViewModel)
+};
+
 class CPlayer_MovementServices : public CPlayerPawnComponent
 {
 	virtual ~CPlayer_MovementServices() = 0;
