@@ -19,16 +19,9 @@ on:
     - 'configs**'
     - '**.sln'
     - '**.vcxproj**'
-  workflow_run:
-    workflows:
-      - Build ZombieMod API18 (Linux)
-      - CI
-    types:
-      - completed
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run'
     name: ${{ matrix.name }} Build
     runs-on: ${{ matrix.os }}
     env:
