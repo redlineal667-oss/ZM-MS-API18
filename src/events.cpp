@@ -269,6 +269,8 @@ GAME_EVENT_F(vote_cast)
 GAME_EVENT_F(cs_win_panel_match)
 {
 	g_pIdleSystem->PauseIdleChecks();
+	if (g_cvarZMEnable.Get())
+		ZM_OnMatchEnd();
 
 	if (!g_pMapVoteSystem->IsVoteOngoing())
 		g_pMapVoteSystem->StartVote();
