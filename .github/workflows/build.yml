@@ -19,9 +19,16 @@ on:
     - 'configs**'
     - '**.sln'
     - '**.vcxproj**'
+  workflow_run:
+    workflows:
+      - Build ZombieMod API18 (Linux)
+      - CI
+    types:
+      - completed
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run'
     name: ${{ matrix.name }} Build
     runs-on: ${{ matrix.os }}
     env:
@@ -117,3 +124,37 @@ jobs:
           file: ${{ github.event.repository.name }}-*
           tag: ${{ github.ref }}
           file_glob: true
+
+  cleanup-artifacts:
+    name: Keep Actions artifacts below 2.5 GB
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event != 'workflow_run'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete oldest artifacts until storage is below the cap
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const limit = 2500000000;
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner, repo, per_page: 100 }
+            );
+            artifacts.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+            let total = artifacts.reduce((sum, artifact) => sum + artifact.size_in_bytes, 0);
+            let deleted = 0;
+            for (const artifact of artifacts) {
+              if (total <= limit) break;
+              await github.rest.actions.deleteArtifact({
+                owner,
+                repo,
+                artifact_id: artifact.id
+              });
+              total -= artifact.size_in_bytes;
+              deleted++;
+              core.info(`Deleted oldest artifact ${artifact.name} (${artifact.id}); ${artifact.size_in_bytes} bytes`);
+            }
+            core.info(`Deleted ${deleted} artifact(s); remaining listed size: ${total} bytes`);
