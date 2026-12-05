@@ -1,0 +1,52 @@
+name: Artifact storage cleanup
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Build ZombieMod API18 (Linux)
+    types:
+      - completed
+
+concurrency:
+  group: actions-artifact-cleanup
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+
+jobs:
+  prune:
+    name: Prune oldest Actions artifacts above 2.5 GB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete oldest artifacts until storage is below the cap
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const limit = 2500000000;
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner, repo, per_page: 100 }
+            );
+            artifacts.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+
+            let total = artifacts.reduce((sum, artifact) => sum + artifact.size_in_bytes, 0);
+            let deleted = 0;
+            core.info(`Starting artifact size: ${total} bytes; cap: ${limit} bytes`);
+
+            for (const artifact of artifacts) {
+              if (total <= limit) break;
+              await github.rest.actions.deleteArtifact({
+                owner,
+                repo,
+                artifact_id: artifact.id
+              });
+              total -= artifact.size_in_bytes;
+              deleted++;
+              core.info(`Deleted oldest artifact ${artifact.name} (${artifact.id}) from ${artifact.created_at}; ${artifact.size_in_bytes} bytes`);
+            }
+
+            core.info(`Deleted ${deleted} artifact(s); remaining listed size: ${total} bytes`);
