@@ -105,6 +105,8 @@ public:
 
 class CCSPlayer_ViewModelServices : public CPlayerPawnComponent
 {
+	virtual ~CCSPlayer_ViewModelServices() = 0;
+
 public:
 	DECLARE_SCHEMA_CLASS(CCSPlayer_ViewModelServices);
 	SCHEMA_FIELD(CHandle<CBaseViewModel>, m_hViewModel)
