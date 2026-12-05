@@ -105,7 +105,7 @@ CConVar<int> g_cvarZMMZImmunityReduction("zm_mz_immunity_reduction", FCVAR_NONE,
 CConVar<float> g_cvarZMRespawnDelay("zm_respawn_delay", FCVAR_NONE, "Time before a zombie is automatically respawned, -1 disables this. Note that maps can still manually respawn at any time", 5.0f, true, -1.0f, false, 0.0f);
 CConVar<int> g_cvarZMInfectSpawnTimeMin("zm_infect_spawn_time_min", FCVAR_NONE, "Minimum time in which Mother Zombies should be picked, after round start", 10, true, 0, false, 0);
 CConVar<int> g_cvarZMInfectSpawnTimeMax("zm_infect_spawn_time_max", FCVAR_NONE, "Maximum time in which Mother Zombies should be picked, after round start", 10, true, 1, false, 0);
-CConVar<int> g_cvarZMGroanChance("zm_sounds_groan_chance", FCVAR_NONE, "How likely should a zombie groan whenever they take damage (1 / N)", 5, true, 1, false, 0);
+CConVar<int> g_cvarZMGroanChance("zm_sounds_groan_chance", FCVAR_NONE, "How likely should a zombie groan whenever they take damage (1 / N)", 2, true, 1, false, 0);
 CConVar<bool> g_cvarZMNapalmGrenades("zm_napalm_enable", FCVAR_NONE, "Whether to use napalm grenades", true);
 CConVar<float> g_cvarZMNapalmDuration("zm_napalm_burn_duration", FCVAR_NONE, "How long in seconds should zombies burn from napalm grenades", 5.0f, true, 0.0f, false, 0.0f);
 CConVar<float> g_cvarZMNapalmFullDamage("zm_napalm_full_damage", FCVAR_NONE, "The amount of damage needed to apply full burn duration for napalm grenades (max grenade damage is 99)", 50.0f, true, 0.0f, true, 99.0f);
@@ -188,6 +188,21 @@ static void ZM_InfectionAudioAll()
     }
 }
 
+static void ZM_InfectionScreamAll(CCSPlayerPawn* source)
+{
+    if (!source || !GetGlobals())
+        return;
+
+    for (int i = 0; i < GetGlobals()->maxClients; ++i)
+    {
+        auto* player = CCSPlayerController::FromSlot(i);
+        if (!player || !player->IsConnected() || player->IsBot())
+            continue;
+        CSingleRecipientFilter recipient(player->GetPlayerSlot());
+        source->EmitSoundFilter(recipient, "zr.amb.scream");
+    }
+}
+
 static void ZM_UserCountdownAudioAll(const char* event)
 {
     if(!g_cvarZMCountdownAudio.Get() || !GetGlobals())return;
@@ -218,6 +233,7 @@ static void ZM_UserAudioOne(CCSPlayerController* player,const char* event)
 
 // HUD state belongs to the server, not client Panorama. Round timers own the countdown.
 static int g_NightfallInfectionRemaining = 0;
+static bool g_NightfallMatchEnded = false;
 static float g_NightfallSafeUntil = 0.f;
 static int g_NightfallWinnerTeam = CS_TEAM_NONE;
 static int g_NightfallLastStatusTick = -1;
@@ -362,6 +378,7 @@ void ZM_OnRoundPrestart(IGameEvent* pEvent)
 	}
 
 	g_ZMRoundState = EZMRoundState::ROUND_START;
+	g_NightfallMatchEnded = false;
 	ZMMS_ResetRound();
 	ZM_ToggleRespawn(true, true);
 
@@ -807,7 +824,7 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	pVictimPawn->m_bTakesDamage(true);
 
 	// Keep the original local infection scream on each bite; the custom Workshop cue remains mode-start only.
-	pVictimPawn->EmitSound("zr.amb.scream");
+	ZM_InfectionScreamAll(pVictimPawn);
 
 	ZM_StripAndGiveKnife(pVictimPawn);
 
@@ -858,7 +875,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 	}
 
 	// Preserve the original scream on initial mother infection; the custom Workshop cue plays once globally at mode start.
-	pVictimPawn->EmitSound("zr.amb.scream");
+	ZM_InfectionScreamAll(pVictimPawn);
 
 	// Mother uses the actual player-selected zombie model/attributes.
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
@@ -2434,6 +2451,31 @@ static void ZM_NightfallZombieHit(CCSPlayerController* attacker, CCSPlayerPawn* 
     }
 }
 // Show native-server-owned infection/count/round-win data through the Workshop.
+void ZM_OnMatchEnd()
+{
+    g_NightfallMatchEnded = true;
+    g_NightfallInfectionRemaining = 0;
+    g_NightfallSafeUntil = 0.f;
+    g_NightfallOutbreakUntil = 0.f;
+    ++g_NightfallOutbreakEpoch;
+    for (int i = 0; i < MAX_PLAYERS; ++i)
+        ++g_NightfallInfectionEpoch[i];
+
+    if (!ZM_NightfallReady() || !GetGlobals())
+        return;
+
+    auto* ui = g_hNightfallLayout.Get();
+    for (int i = 0; i < GetGlobals()->maxClients; ++i)
+    {
+        auto* player = CCSPlayerController::FromSlot(i);
+        if (!player || !player->IsConnected() || player->IsBot())
+            continue;
+        ui->SetHasClass("CompactCountdownRoot", "visible", false, player);
+        ui->SetHasClass("InfectedRoot", "visible", false, player);
+        ui->SetHasClass("TeamCountRoot", "visible", false, player);
+    }
+}
+
 static void ZM_NightfallPushHud()
 {
     if(!ZM_NightfallReady() || !GetGlobals()) return;
@@ -2458,7 +2500,7 @@ static void ZM_NightfallPushHud()
     {
         auto* player=CCSPlayerController::FromSlot(i);
         if(!player || !player->IsConnected() || player->IsBot()) continue;
-        const bool active=g_ZMRoundState!=EZMRoundState::ROUND_END;
+        const bool active=!g_NightfallMatchEnded && g_ZMRoundState!=EZMRoundState::ROUND_END;
         auto* pawn=player->GetPlayerPawn();
         const int team=player->m_iTeamNum();
         const bool status=pawn && pawn->IsAlive() && (team==CS_TEAM_CT || team==CS_TEAM_T);
@@ -2475,7 +2517,7 @@ static void ZM_NightfallPushHud()
         ui->SetHasClass("MenuHintRoot","visible",g_ZMMenu[i]==EZMMenu::Closed && player->GetPlayerPawn() && player->GetPlayerPawn()->IsAlive(),player);
         ui->SetDialogVariableString("HumanCountText","humans","HUMANS: "+std::to_string(humans),player);
         ui->SetDialogVariableString("ZombieCountText","zombies","ZOMBIES: "+std::to_string(zombies),player);
-        const bool shown=safePeriod || countdown || outbreak;
+        const bool shown=!g_NightfallMatchEnded && (safePeriod || countdown || outbreak);
         ui->SetHasClass("CompactCountdownRoot","visible",shown,player);
         ui->SetHasClass("CompactCountdownRoot","safe-now",safePeriod && !outbreak,player);
         ui->SetHasClass("CompactCountdownRoot","outbreak-started",outbreak,player);
@@ -2551,6 +2593,7 @@ static void ZM_ShowMenu(CCSPlayerController* p,EZMMenu page);
 static void ZM_NightfallClick(CCSPlayerController* p,CCSCustomHudLayout* layout,const std::string& button);
 static void ZM_NightfallStartRound()
 {
+    g_NightfallMatchEnded=false;
     g_NightfallInfectionRemaining=0;
     g_NightfallSafeUntil=0.f;
     g_NightfallWinnerTeam=CS_TEAM_NONE;
