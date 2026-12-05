@@ -614,6 +614,7 @@ void ZM_StripAndGiveKnife(CCSPlayerPawn* pPawn)
 			pItemServices->GiveNamedItem("item_assaultsuit");
 	}
 
+	const bool hideZombieKnife = pPawn->m_iTeamNum() == CS_TEAM_T;
 	CUtlVector<CHandle<CBasePlayerWeapon>>* weapons = pWeaponServices->m_hMyWeapons();
 
 	FOR_EACH_VEC(*weapons, i)
@@ -622,9 +623,30 @@ void ZM_StripAndGiveKnife(CCSPlayerPawn* pPawn)
 
 		if (pWeapon && pWeapon->GetWeaponVData()->m_GearSlot() == GEAR_SLOT_KNIFE)
 		{
+			if (hideZombieKnife)
+			{
+				pWeapon->m_clrRender() = Color(255, 255, 255, 0);
+				pWeapon->m_nRenderMode() = static_cast<RenderMode_t>(4); // translucent alpha
+			}
 			// Normally this isn't necessary, but there's a small window if infected right after throwing a grenade where this is needed
 			pWeaponServices->SelectItem(pWeapon);
 			break;
+		}
+	}
+
+	// Keep the knife entity equipped so CS2 still handles melee damage and kill attribution,
+	// but hide the zombie's first-person knife/arms viewmodel and third-person knife model.
+	if (CCSPlayer_ViewModelServices* viewModelServices = pPawn->m_pViewModelServices())
+	{
+		CHandle<CBaseViewModel>* viewModels = &viewModelServices->m_hViewModel();
+		for (int i = 0; i < 3; ++i)
+		{
+			CBaseViewModel* viewModel = viewModels[i].Get();
+			if (!viewModel)
+				continue;
+
+			viewModel->m_clrRender() = Color(255, 255, 255, hideZombieKnife ? 0 : 255);
+			viewModel->m_nRenderMode() = static_cast<RenderMode_t>(hideZombieKnife ? 4 : 0);
 		}
 	}
 }
