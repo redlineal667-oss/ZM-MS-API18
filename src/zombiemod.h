@@ -58,6 +58,7 @@ void ZM_OnLevelInit();
 // True only for players using the native opt-in Nightfall keyboard UI.
 bool ZM_IsMenuOpen(int slot);
 void ZM_OnRoundPrestart(IGameEvent* pEvent);
+void ZM_OnMatchEnd();
 void ZM_OnRoundStart(IGameEvent* pEvent);
 void ZM_OnPlayerSpawn(CCSPlayerController* pController);
 void ZM_OnPlayerTakeDamage(CCSPlayerPawn* pVictimPawn, const CTakeDamageInfo* pInfo, const float damage);
