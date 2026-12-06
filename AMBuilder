@@ -55,6 +55,7 @@ for sdk_target in MMSPlugin.sdk_targets:
     'src/zombiereborn.cpp',
     'src/zombiemod.cpp',
     'src/zmms_v4.cpp',
+    'src/zmms_nightfall.cpp',
     'src/sphereentity.cpp',
     'src/customio.cpp',
     'src/entitylistener.cpp',

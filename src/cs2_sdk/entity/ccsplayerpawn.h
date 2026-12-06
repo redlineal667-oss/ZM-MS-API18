@@ -60,6 +60,8 @@ public:
 	DECLARE_SCHEMA_CLASS(CCSPlayerPawn);
 
 	SCHEMA_FIELD(float, m_flVelocityModifier)
+	// CS2 native armor is stored on CCSPlayerPawn; expose schema field for ZP armor-on-hit.
+	SCHEMA_FIELD(int32_t, m_ArmorValue)
 	SCHEMA_FIELD(CCSPlayer_ActionTrackingServices*, m_pActionTrackingServices)
 	SCHEMA_FIELD(QAngle, m_angEyeAngles)
 	SCHEMA_FIELD(bool, m_bLeftHanded)

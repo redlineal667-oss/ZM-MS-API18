@@ -104,6 +104,20 @@ GAME_EVENT_F(player_connect_full)
 
 	CHandle<CCSPlayerController> hController = pController->GetHandle();
 
+	// Only join after signon reached FULL. Avoid re-entry in ClientPutInServer.
+	// Check the controller handle inside the timer in case a client disconnected.
+	if (g_cvarZMEnable.Get())
+	{
+		CTimer::Create(0.45f, TIMERFLAG_MAP, [hController]() {
+			CCSPlayerController* player = hController.Get();
+			if (!player || !player->IsConnected() || !g_cvarZMEnable.Get())
+				return -1.0f;
+			Message("[ZM.MS] Stable connect_full: scheduling deferred ZombieMod join (slot %d)\n", player->GetPlayerSlot());
+			ZM_Hook_ClientPutInServer(player->GetPlayerSlot(), "", 0, 0);
+			return -1.0f;
+		});
+	}
+
 	// custom_hud_layout entities clear the new controller's slot during this event.
 	CTimer::Create(0.0f, TIMERFLAG_MAP, [hController]() {
 		CCSPlayerController* pController = hController.Get();
@@ -138,7 +152,7 @@ GAME_EVENT_F(player_spawn)
 	if (g_cvarZMEnable.Get())
 		ZM_OnPlayerSpawn(pController);
 
-	if (pController->IsConnected())
+	if (pController->IsConnected() && pController->GetZEPlayer())
 		pController->GetZEPlayer()->OnSpawn();
 
 	CHandle<CCSPlayerController> hController = pController->GetHandle();

@@ -59,6 +59,7 @@
 #include "usermessages.pb.h"
 #include "votemanager.h"
 #include "zombiemod.h"
+#include "zmms_nightfall.h"
 #include "zombiereborn.h"
 
 #include "tier0/memdbgon.h"
@@ -293,9 +294,10 @@ KHook::Return<void> Hook_ClientPutInServer_Post(IServerGameClients* pThis, CPlay
 	}
 	if (g_cvarZMEnable.Get())
 	{
-		Message("[ZM.MS] ClientPutInServer: scheduling ZombieMod join (slot %d)\n", slot.Get());
-		ZM_Hook_ClientPutInServer(slot, pszName, static_cast<int>(type), xuid);
-		Message("[ZM.MS] ClientPutInServer: ZombieMod join scheduled (slot %d)\n", slot.Get());
+		// Never schedule game-state work inside ClientPutInServer:
+		// on some CS2 builds this re-enters signon and segfaults.
+		// player_connect_full in events.cpp now starts the deferred join.
+		Message("[ZM.MS] ClientPutInServer: waiting for player_connect_full (slot %d)\n", slot.Get());
 	}
 
 	return {KHook::Action::Ignore};
@@ -359,6 +361,15 @@ KHook::Return<void> Hook_ClientCommand(IServerGameClients* pThis, CPlayerSlot sl
 		if (g_pMapVoteSystem->RegisterPlayerVote(slot, atoi(args[1])))
 			return {KHook::Action::Ignore};
 		else
+			return {KHook::Action::Supersede};
+	}
+
+	if (g_cvarZMEnable.Get() && slot != -1 &&
+		(!V_stricmp(args.Arg(0), "teammenu") || !V_stricmp(args.Arg(0), "chooseteam")))
+	{
+		CCSPlayerController* user = CCSPlayerController::FromSlot(slot);
+		if (user && (user->m_iTeamNum() == CS_TEAM_CT || user->m_iTeamNum() == CS_TEAM_T) &&
+			ZMNF_ToggleMenu(user))
 			return {KHook::Action::Supersede};
 	}
 
