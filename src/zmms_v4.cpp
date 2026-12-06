@@ -14,7 +14,7 @@ CConVar<int> zmms_win_reward("zmms_win_reward", FCVAR_NONE, "Living winner round
 CConVar<int> zmms_mother_reward("zmms_mother_reward", FCVAR_NONE, "First infected reward.", 500, true, 0, true, 16000);
 CConVar<int> zmms_money_cap("zmms_money_cap", FCVAR_NONE, "ZM.MS reward wallet cap.", 16000, true, 1000, true, 16000);
 CConVar<float> zmms_ability_cooldown("zmms_ability_cooldown", FCVAR_NONE, "Class ability cooldown in seconds.", 35.f, true, 10.f, true, 120.f);
-CConVar<bool> zmms_hud_enabled("zmms_hud_enabled", FCVAR_NONE, "Periodic survivor count HUD.", true);
+CConVar<bool> zmms_hud_enabled("zmms_hud_enabled", FCVAR_NONE, "Legacy engine count HUD (NIGHTFALL Workshop owns counts when enabled).", false);
 CConVar<float> zmms_hud_interval("zmms_hud_interval", FCVAR_NONE, "Seconds between HUD updates.", 9.f, true, 6.f, true, 30.f);
 
 struct ZMMSRoundInfo { float nextAbility=0.f; int infections=0, kills=0, earnings=0; };
@@ -95,7 +95,7 @@ void ZMMS_StartStatusHud()
     // Sending one short message every 9s avoids excessive survival panel overlays.
     CTimer::Create(6.f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
         if(!g_cvarZMEnable.Get() || g_ZMRoundState!=EZMRoundState::POST_INFECTION) return -1.f;
-        if(zmms_hud_enabled.Get())
+        if(zmms_hud_enabled.Get() && !g_cvarZMNightfallWorkshop.Get())
         {
             int humans=0,zombies=0;AliveCounts(humans,zombies);
             if(humans+zombies>=2)
@@ -145,18 +145,18 @@ void ZMMS_UseAbility(CCSPlayerController* p)
         return;
     }
     const char* name=cls->szClassName.c_str();
-    if(!V_stricmp(name,"Runner"))
+    if((!V_stricmp(name,"Runner") || !V_stricmp(name,"NightStalker")))
     {
         AbilitySpeed(p,pawn,ze,1.30f,6.f);
         ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Runner: \x04Sprint\x01 for 6 seconds.");
     }
-    else if(!V_stricmp(name,"Tank"))
+    else if((!V_stricmp(name,"Tank") || !V_stricmp(name,"Bulwark")))
     {
-        pawn->m_iMaxHealth=std::min(60000,pawn->m_iMaxHealth()+2000);
-        pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+2000);
-        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Tank: \x04""Fortify\x01 (+2000 HP).");
+        pawn->m_iMaxHealth=std::min(10000,pawn->m_iMaxHealth()+1000);
+        pawn->m_iHealth=std::min(pawn->m_iMaxHealth(),pawn->m_iHealth()+1000);
+        ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Tank: \x04""Fortify\x01 (+1000 HP).");
     }
-    else if(!V_stricmp(name,"Leaper"))
+    else if((!V_stricmp(name,"Leaper") || !V_stricmp(name,"Wraith")))
     {
         pawn->SetGravityScale(0.45f);
         CHandle<CCSPlayerPawn> body=pawn->GetHandle();
@@ -173,7 +173,7 @@ void ZMMS_UseAbility(CCSPlayerController* p)
         });
         ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Leaper: \x04Super Jump\x01 for 7 seconds.");
     }
-    else if(!V_stricmp(name,"Regenerator"))
+    else if((!V_stricmp(name,"Regenerator") || !V_stricmp(name,"Plaguebearer")))
     {
         if(pawn->m_iHealth()>=pawn->m_iMaxHealth())
         {
@@ -189,7 +189,7 @@ void ZMMS_UseAbility(CCSPlayerController* p)
         });
         ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Regenerator: \x04Healing\x01 for 7 seconds.");
     }
-    else if(!V_stricmp(name,"Brute"))
+    else if((!V_stricmp(name,"Brute") || !V_stricmp(name,"Berserker")))
     {
         AbilitySpeed(p,pawn,ze,1.22f,6.f);
         ClientPrint(p,HUD_PRINTTALK,ZM_PREFIX "Brute: \x04Rampage\x01 for 6 seconds.");

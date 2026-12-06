@@ -66,6 +66,24 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: pip install setuptools && cd ambuild && python setup.py install && cd ..
 
+      - name: Restore SDK and HL2SDK manifests
+        # Source port is missing gitlink data for these submodules in the source snapshot.
+        # Use the same pinned SDK branch on Windows and Linux instead of silently
+        # building against an empty dependency directory.
+        working-directory: CS2Fixes
+        shell: bash
+        run: |
+          set -eu
+          if [ ! -d sdk/public ]; then
+            rm -rf sdk
+            git clone --depth 1 --branch cs2 https://github.com/alliedmodders/s2sdk.git sdk
+          fi
+          if [ ! -f hl2sdk-manifests/README.md ]; then
+            rm -rf hl2sdk-manifests
+            git clone --depth 1 https://github.com/alliedmodders/hl2sdk-manifests.git hl2sdk-manifests
+          fi
+          git -C sdk submodule update --init --recursive --depth 1
+
       - name: Build
         working-directory: CS2Fixes
         shell: bash

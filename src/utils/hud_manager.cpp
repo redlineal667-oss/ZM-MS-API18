@@ -20,6 +20,7 @@
 #include "hud_manager.h"
 #include "../cs2fixes.h"
 #include "../ctimer.h"
+#include "../zombiemod.h"
 #include "../recipientfilters.h"
 #include "engine2/igameeventsystem.h"
 #include "entity/cgamerules.h"
@@ -75,8 +76,8 @@ void CreateHudMessage(std::shared_ptr<CHudMessage> pHudMessage)
 	CRecipientFilter filter;
 
 	for (ZEPlayerHandle hPlayer : pHudMessage->GetRecipients())
-		if (ShouldDisplayForPlayer(hPlayer, pHudMessage->GetPriority()))
-			filter.AddRecipient(hPlayer.Get()->GetPlayerSlot());
+		if (hPlayer.IsValid() && ShouldDisplayForPlayer(hPlayer, pHudMessage->GetPriority()) && !ZM_IsMenuOpen(hPlayer.GetPlayerSlot()))
+			filter.AddRecipient(hPlayer.GetPlayerSlot());
 
 	// Store the new hud message
 	// Keep a single countdown entry to avoid bright/white overlapping survival HUDs.

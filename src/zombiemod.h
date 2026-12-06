@@ -31,6 +31,8 @@ using ordered_json = nlohmann::ordered_json;
 
 extern CConVar<bool> g_cvarZMEnable;
 extern CConVar<bool> g_cvarZMInfiniteAmmo;
+extern CConVar<bool> g_cvarZMNightfallWorkshop;
+extern CConVar<bool> g_cvarZMBlockRadios;
 extern CConVar<int> g_cvarZMInfiniteAmmoTotal;
 extern CConVar<bool> g_cvarZMUserPresToFile;
 
@@ -52,6 +54,8 @@ enum EZMSpawnType
 };
 
 void ZM_OnLevelInit();
+// True only for players using the native opt-in Nightfall keyboard UI.
+bool ZM_IsMenuOpen(int slot);
 void ZM_OnRoundPrestart(IGameEvent* pEvent);
 void ZM_OnRoundStart(IGameEvent* pEvent);
 void ZM_OnPlayerSpawn(CCSPlayerController* pController);
