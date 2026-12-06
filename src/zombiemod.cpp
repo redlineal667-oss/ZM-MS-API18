@@ -172,9 +172,9 @@ static void ZM_UserAudioAll(const char* event)
 }
 // Countdown sound remains enabled when the Panorama menu toggle is off.
 // Infection-start cue is independent of the Panorama menu toggle.
-static void ZM_InfectionAudioAll()
+static void ZM_RoundCueAll(const char* event)
 {
-    if(!g_cvarZMUserAudio.Get() || !GetGlobals())return;
+    if(!GetGlobals())return;
     for(int i=0;i<GetGlobals()->maxClients;i++)
     {
         auto* player=CCSPlayerController::FromSlot(i);
@@ -183,25 +183,11 @@ static void ZM_InfectionAudioAll()
         if(pawn)
         {
             CSingleRecipientFilter recipient(player->GetPlayerSlot());
-            pawn->EmitSoundFilter(recipient,"zmms.audio.infection");
+            pawn->EmitSoundFilter(recipient,event);
         }
     }
 }
 
-static void ZM_InfectionScreamAll(CCSPlayerPawn* source)
-{
-    if (!source || !GetGlobals())
-        return;
-
-    for (int i = 0; i < GetGlobals()->maxClients; ++i)
-    {
-        auto* player = CCSPlayerController::FromSlot(i);
-        if (!player || !player->IsConnected() || player->IsBot())
-            continue;
-        CSingleRecipientFilter recipient(player->GetPlayerSlot());
-        source->EmitSoundFilter(recipient, "zr.amb.scream");
-    }
-}
 
 static void ZM_UserCountdownAudioAll(const char* event)
 {
@@ -435,7 +421,7 @@ void ZM_OnRoundStart(IGameEvent* pEvent)
 	g_ZMSpecialController = CHandle<CCSPlayerController>();
     ZM_SetupRespawnToggler();
 	ZM_NightfallStartRound();
-    ZM_UserAudioAll("zmms.audio.round.start");
+    ZM_RoundCueAll("zmms.audio.round.start");
     CTimer::Create(0.09f,TIMERFLAG_MAP|TIMERFLAG_ROUND,[](){
         if(!GetGlobals())return 0.09f;
         for(int slot=0;slot<GetGlobals()->maxClients;slot++)
@@ -824,7 +810,7 @@ void ZM_Infect(CCSPlayerController* pAttackerController, CCSPlayerController* pV
 	pVictimPawn->m_bTakesDamage(true);
 
 	// Keep the original local infection scream on each bite; the custom Workshop cue remains mode-start only.
-	ZM_InfectionScreamAll(pVictimPawn);
+	pVictimPawn->EmitSound("zr.amb.scream");
 
 	ZM_StripAndGiveKnife(pVictimPawn);
 
@@ -875,7 +861,7 @@ void ZM_InfectMotherZombie(CCSPlayerController* pVictimController, std::vector<S
 	}
 
 	// Preserve the original scream on initial mother infection; the custom Workshop cue plays once globally at mode start.
-	ZM_InfectionScreamAll(pVictimPawn);
+	pVictimPawn->EmitSound("zr.amb.scream");
 
 	// Mother uses the actual player-selected zombie model/attributes.
 	g_pZRPlayerClassManager->ApplyPreferredOrDefaultZombieClass(pVictimPawn);
@@ -1021,7 +1007,7 @@ void ZM_InitialInfection()
 					g_ZMSpecialRound != ZMSpecialRound::NEMESIS;
                 pawn->m_clrRender = Color(255,65,65,255);
 				g_ZMRoundState = EZMRoundState::POST_INFECTION;
-                ZM_InfectionAudioAll();
+                ZM_RoundCueAll("zmms.audio.infection");
                 if (roll == 0)
 				{
 					if (auto* ze = chosen->GetZEPlayer())
@@ -1136,7 +1122,7 @@ void ZM_InitialInfection()
 	if (swarm) { g_ZMSpecialRound = ZMSpecialRound::SWARM; g_bRespawnEnabled=false; }
 	if (motherCount > 0)
 	{
-		ZM_InfectionAudioAll();
+		ZM_RoundCueAll("zmms.audio.infection");
 		ZM_NightfallAnnounceOutbreak(swarm ? "SWARM INFECTION HAS STARTED!" : plague ? "MULTIPLE INFECTION HAS STARTED!" : "INFECTION HAS STARTED!!!",
 			(swarm || plague) ? nullptr : firstZombieName.c_str(), "IS THE FIRST ZOMBIE");
 	}
@@ -2164,7 +2150,7 @@ static std::string ZM_HudClassName(CCSPlayerController* p)
     auto cls = ze ? ze->GetActiveZRClass() : nullptr;
     if (!cls || cls->iTeam != p->m_iTeamNum())
         return zombie ? "Zombie" : "Human";
-    return zombie ? ZM_ZombieClassDisplayName(cls) : ZM_PrettyClassName(cls->szClassName);
+    return ZM_PrettyClassName(cls->szClassName);
 }
 static std::string ZM_HudRankName(CCSPlayerController* p)
 {
@@ -3529,7 +3515,7 @@ CON_COMMAND_CHAT_FLAGS(zminfect, "- Infect a player", ADMFLAG_GENERIC)
 			g_bRespawnEnabled = false;
 
 		g_ZMRoundState = EZMRoundState::POST_INFECTION;
-        ZM_InfectionAudioAll();
+        ZM_RoundCueAll("zmms.audio.infection");
 		// Admin-triggered first infections get the same red announcement.
 		if (iNumClients > 0)
 		{
