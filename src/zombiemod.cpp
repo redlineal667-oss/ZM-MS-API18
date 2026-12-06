@@ -608,6 +608,19 @@ void ZM_StripAndGiveKnife(CCSPlayerPawn* pPawn)
 
 		if (pWeapon && pWeapon->GetWeaponVData()->m_GearSlot() == GEAR_SLOT_KNIFE)
 		{
+            // Keep the knife entity so zombie slash attacks and infection hit
+            // detection continue to work, but render it transparent for zombies.
+            if (pPawn->m_iTeamNum() == CS_TEAM_T)
+            {
+                pWeapon->m_clrRender() = Color(255, 255, 255, 0);
+                pWeapon->m_nRenderMode() = kRenderTransAlpha;
+            }
+            else
+            {
+                pWeapon->m_clrRender() = Color(255, 255, 255, 255);
+                pWeapon->m_nRenderMode() = kRenderNormal;
+            }
+
 			// Normally this isn't necessary, but there's a small window if infected right after throwing a grenade where this is needed
 			pWeaponServices->SelectItem(pWeapon);
 			break;
@@ -1618,7 +1631,10 @@ void ZM_FinishRound(int iTeamNum)
 	// local to each listener instead of relying on one distant emitter.
 	if (g_cvarZMRoundWinSounds.Get() && GetGlobals() && (iTeamNum == CS_TEAM_T || iTeamNum == CS_TEAM_CT))
 	{
-		const bool workshopAudio=g_cvarZMUserAudio.Get() && g_cvarZMNightfallWorkshop.Get();
+		// Victory tracks are independent of the user-audio switch, which only
+        // controls countdown and fight music. Otherwise the fallback screams
+        // play over the intended team victory music.
+        const bool workshopAudio=g_cvarZMNightfallWorkshop.Get();
         const char* event=workshopAudio?
             (iTeamNum==CS_TEAM_T?"zmms.audio.win.zombies":"zmms.audio.win.humans"):
             (iTeamNum==CS_TEAM_T?"zr.amb.scream":"zr.amb.zombie_die");
